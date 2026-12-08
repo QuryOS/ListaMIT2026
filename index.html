@@ -45,6 +45,7 @@ input{-webkit-user-select:text;user-select:text}
 .horas{flex:none;min-width:56px;padding:6px 8px;font-weight:800;font-size:.85rem}
 .joven.completo{background:#14803f}
 .ficha p{margin:10px 4px}.ficha input[type=checkbox]{width:22px;height:22px;margin:0 8px 0 0;vertical-align:middle;accent-color:#000}
+.joven{content-visibility:auto;contain-intrinsic-size:auto 175px}
 </style>
 </head>
 <body>
@@ -66,6 +67,7 @@ input{-webkit-user-select:text;user-select:text}
   <button id="activar" hidden>Activar huella</button>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
+  <p id="nadie" hidden>No hay nadie con ese número o nombre.</p>
   <div id="lista"></div>
   <footer id="pie">
     <select id="cual" aria-label="Semana a descargar"><option value="0">Semana 1</option><option value="1">Semana 2</option><option value="2">Semana 3</option><option value="3">Semana 4</option></select>
@@ -124,10 +126,8 @@ const dias = s => [0,1,2,3,4,5,6].map(i => sumar(lunes(fecha(INICIO)), s*7+i));
 const limpio = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 
 function pintar(){
-  const q = limpio($("buscar").value.trim());
   $("lista").textContent = "";
-  JOVENES.filter(([n,nom]) => !q || (/^\d+$/.test(q) ? n === Number(q) : q.split(/\s+/).every(p => limpio(nom).includes(p))))
-  .forEach(([n,nom]) => {
+  JOVENES.forEach(([n,nom]) => {
     const caja = document.createElement("div"); caja.className = "joven";
     const b = document.createElement("button"); b.className = "nombre";
     const num = document.createElement("span"); num.className = "num"; num.textContent = n;
@@ -168,13 +168,23 @@ function pintar(){
     });
     const cabeza = document.createElement("div"); cabeza.className = "cabeza";
     cabeza.append(b,horas);
+    caja.dataset.num = n; caja.dataset.nombre = limpio(nom);
     caja.append(cabeza,tabla); $("lista").append(caja);
   });
   document.querySelectorAll(".texto").forEach(t => {
     const sobra = t.firstChild.offsetWidth - t.clientWidth;
     if(sobra > 0){ t.firstChild.style.setProperty("--d", -sobra + "px"); t.firstChild.className = "largo"; }
   });
-  if(!$("lista").children.length) $("lista").textContent = "No hay nadie con ese número o nombre.";
+  filtrar();
+}
+function filtrar(){
+  const q = limpio($("buscar").value.trim()), esNumero = /^\d+$/.test(q), partes = q.split(/\s+/);
+  let hay = false;
+  for(const c of $("lista").children){
+    c.hidden = !!q && !(esNumero ? c.dataset.num === String(Number(q)) : partes.every(p => c.dataset.nombre.includes(p)));
+    if(!c.hidden) hay = true;
+  }
+  $("nadie").hidden = hay;
 }
 
 const ultima = () => BITACORAS[Math.max(0, ...Object.keys(BITACORAS).map(Number))] || [];
@@ -228,7 +238,8 @@ $("huella").onclick = async () => {
     localStorage.setItem("ok","1"); soloVer = false; iniciar();
   }catch(e){ $("error").textContent = "No se verificó la huella. Intenta de nuevo o usa tu contraseña."; }
 };
-$("buscar").oninput = pintar;
+let espera;
+$("buscar").oninput = () => { clearTimeout(espera); espera = setTimeout(filtrar, 200); };
 $("cual").onchange = pintar;
 document.addEventListener("gesturestart", e => e.preventDefault());
 $("realizado").onclick = () => {
