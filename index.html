@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Jóvenes en acción, 4.º periodo</title>
 <style>
 :root{color-scheme:dark;--fondo:#0e123d;--vidrio:rgba(255,255,255,.12);--borde:rgba(255,255,255,.28)}
@@ -30,6 +30,13 @@ dialog{color:#fff;background:var(--fondo);border:1px solid var(--borde);border-r
 dialog::backdrop{background:rgba(0,0,0,.6)}
 table{width:100%;border-collapse:collapse;background:var(--vidrio);font-size:.75rem}th,td{border:1px solid var(--borde);padding:6px 3px;text-align:center;overflow-wrap:anywhere}
 details{margin:10px 0;background:var(--vidrio);border-radius:14px;padding:0 10px}summary{cursor:pointer;font-weight:700;padding:11px 0}.tabla{overflow-x:auto;padding-bottom:10px}
+html,body{touch-action:pan-x pan-y}
+*{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input{-webkit-user-select:text;user-select:text}
+.turnos{display:grid;grid-template-columns:64px repeat(5,1fr);gap:5px;align-items:center;text-align:center;font-size:.72rem}
+.turnos button{height:38px;padding:0;border-radius:10px;background:rgba(255,255,255,.3)}
+.turnos button[aria-pressed=true]{background:#000;border-color:#fff}
+.turnos button:disabled{cursor:default}
 </style>
 </head>
 <body>
@@ -120,27 +127,25 @@ function pintar(){
     const b = document.createElement("button"); b.className = "nombre";
     const num = document.createElement("span"); num.className = "num"; num.textContent = n;
     b.append(num, nom); b.onclick = () => abrirFicha(n,nom);
-    const semanas = document.createElement("div"); semanas.className = "semanas";
-    const fila = document.createElement("div"); fila.className = "dias"; fila.hidden = true;
-    [0,1,2,3].forEach(s => {
-      const bs = document.createElement("button");
-      bs.textContent = "Semana " + (s+1); bs.setAttribute("aria-expanded", false);
-      bs.onclick = () => {
-        const abierta = bs.getAttribute("aria-expanded") === "true";
-        [...semanas.children].forEach(x => x.setAttribute("aria-expanded", false));
-        bs.setAttribute("aria-expanded", !abierta);
-        fila.hidden = abierta; fila.textContent = "";
-        dias(s).forEach((d,i) => {
-          const f = iso(d), c = document.createElement("button");
-          c.innerHTML = ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"][i] + "<br>" + d.getDate();
-          c.setAttribute("aria-pressed", asistio(f,n)); c.disabled = soloVer;
-          c.onclick = () => { guardar(f+"|"+n, !asistio(f,n)); c.setAttribute("aria-pressed", asistio(f,n)); };
-          fila.append(c);
-        });
-      };
-      semanas.append(bs);
+    const tabla = document.createElement("div"); tabla.className = "turnos";
+    const fechas = dias(Number($("cual").value)).slice(0,5);
+    const nombres = ["Lun","Mar","Mié","Jue","Vie"];
+    tabla.append(document.createElement("span"));
+    fechas.forEach((d,i) => {
+      const t = document.createElement("span"); t.textContent = nombres[i] + " " + d.getDate(); tabla.append(t);
     });
-    caja.append(b,semanas,fila); $("lista").append(caja);
+    [["M","8AM a 12PM"],["T","12PM a 4PM"]].forEach(([turno,hora]) => {
+      const t = document.createElement("span"); t.textContent = hora; tabla.append(t);
+      fechas.forEach((d,i) => {
+        const f = iso(d) + turno, c = document.createElement("button");
+        const marcar = () => { const si = asistio(f,n); c.setAttribute("aria-pressed", si); c.textContent = si ? "✓" : ""; };
+        c.setAttribute("aria-label", nombres[i] + " " + hora);
+        c.disabled = soloVer; marcar();
+        c.onclick = () => { guardar(f+"|"+n, !asistio(f,n)); marcar(); };
+        tabla.append(c);
+      });
+    });
+    caja.append(b,tabla); $("lista").append(caja);
   });
   if(!$("lista").children.length) $("lista").textContent = "No hay nadie con ese número o nombre.";
 }
@@ -149,7 +154,7 @@ function abrirFicha(n,nom){
   actual = n;
   const fechas = new Set([...Object.keys(ASISTENCIA), ...Object.keys(local).filter(k => k.includes("|")).map(k => k.split("|")[0])]);
   $("fNombre").textContent = n + ". " + nom;
-  $("fTotal").textContent = "Días asistidos: " + [...fechas].filter(f => asistio(f,n)).length;
+  $("fTotal").textContent = "Días asistidos: " + new Set([...fechas].filter(f => asistio(f,n)).map(f => f.slice(0,10))).size;
   $("fCedula").parentElement.hidden = soloVer;
   $("cerrar").textContent = soloVer ? "Cerrar" : "Guardar y cerrar";
   $("fCedula").value = local["cedula"+n] || "";
@@ -162,10 +167,11 @@ if(window.LUGARES || typeof LUGARES !== "undefined") Object.entries(LUGARES).for
   [hora,...sitios].forEach(t => fila.insertCell().textContent = t);
 });
 $("buscar").oninput = pintar;
+$("cual").onchange = pintar;
+document.addEventListener("gesturestart", e => e.preventDefault());
 $("realizado").onclick = () => {
   const s = Number($("cual").value);
-  const texto = dias(s).map(d => {
-    const f = iso(d);
+  const texto = dias(s).slice(0,5).flatMap(d => ["M","T"].map(turno => iso(d) + turno)).map(f => {
     return `ASISTENCIA["${f}"] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(n => asistio(f,n)))};`;
   }).join("\n");
   const a = document.createElement("a");
@@ -177,7 +183,9 @@ $("realizado").onclick = () => {
 async function iniciar(){
   $("login").hidden = true; $("app").hidden = false;
   $("lista").textContent = "Cargando la lista…";
-  $("pie").hidden = soloVer; local = {};
+  $("realizado").hidden = soloVer;
+  const hoy = Math.floor((new Date() - lunes(fecha(INICIO))) / 604800000);
+  $("cual").value = Math.min(3, Math.max(0, hoy)); local = {};
   if(!soloVer){ db = await abrir(); await leer(); }
   await cargarArchivos();
   pintar();
