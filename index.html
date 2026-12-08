@@ -44,6 +44,7 @@ input{-webkit-user-select:text;user-select:text}
 @keyframes desliza{0%,20%{transform:translateX(0)}80%,100%{transform:translateX(var(--d))}}
 .horas{flex:none;min-width:56px;padding:6px 8px;font-weight:800;font-size:.85rem}
 .joven.completo{background:#14803f}
+.ficha p{margin:10px 4px}.ficha input[type=checkbox]{width:22px;height:22px;margin:0 8px 0 0;vertical-align:middle;accent-color:#000}
 </style>
 </head>
 <body>
@@ -61,6 +62,8 @@ input{-webkit-user-select:text;user-select:text}
 
 <main id="app" hidden>
   <button id="salir">Cerrar sesión</button>
+  <button id="importar">Cargar cédulas</button>
+  <input id="archivo" type="file" accept=".json,application/json" hidden>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
   <div id="lista"></div>
@@ -69,13 +72,6 @@ input{-webkit-user-select:text;user-select:text}
     <button class="principal" id="realizado">Realizado</button>
   </footer>
 </main>
-
-<dialog id="ficha">
-  <h3 id="fNombre"></h3>
-  <p id="fTotal"></p>
-  <label>Cédula <input id="fCedula" inputmode="numeric" maxlength="10"></label>
-  <button class="principal" id="cerrar">Guardar y cerrar</button>
-</dialog>
 
 <script src="datos.js"></script>
 <script src="lugares.js"></script>
@@ -88,6 +84,7 @@ const sumar = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return
 const lunes = d => sumar(d, -((d.getDay()+6)%7));
 let db, local = {}, actual, soloVer = false;
 window.ASISTENCIA = {};
+window.BITACORAS = {};
 
 // IndexedDB
 const abrir = () => new Promise((ok,no) => {
@@ -136,7 +133,13 @@ function pintar(){
     const texto = document.createElement("span"); texto.className = "texto";
     texto.append(document.createElement("span")); texto.firstChild.textContent = nom;
     b.append(num, texto);
-    const horas = document.createElement("button"); horas.className = "horas"; b.onclick = () => abrirFicha(n,nom);
+    const horas = document.createElement("button"); horas.className = "horas"; let info;
+    const alternar = () => {
+      if(info){ info.remove(); info = null; tabla.hidden = false; }
+      else { info = ficha(n); tabla.hidden = true; caja.append(info); }
+    };
+    b.onclick = alternar;
+    b.oncontextmenu = e => { e.preventDefault(); alternar(); };
     const tabla = document.createElement("div"); tabla.className = "turnos";
     const fechas = dias(Number($("cual").value)).slice(0,5);
     const nombres = ["Lun","Mar","Mié","Jue","Vie"];
@@ -146,7 +149,7 @@ function pintar(){
       horas.setAttribute("aria-label", total + " horas esta semana");
       caja.classList.toggle("completo", total >= 12);
     };
-    contar(); horas.onclick = () => abrirFicha(n,nom);
+    contar(); horas.onclick = () => alternar();
     tabla.append(document.createElement("span"));
     fechas.forEach((d,i) => {
       const t = document.createElement("span"); t.textContent = nombres[i] + " " + d.getDate(); tabla.append(t);
@@ -173,22 +176,30 @@ function pintar(){
   if(!$("lista").children.length) $("lista").textContent = "No hay nadie con ese número o nombre.";
 }
 
-function abrirFicha(n,nom){
-  actual = n;
-  const fechas = new Set([...Object.keys(ASISTENCIA), ...Object.keys(local).filter(k => k.includes("|")).map(k => k.split("|")[0])]);
-  $("fNombre").textContent = n + ". " + nom;
-  $("fTotal").textContent = "Días asistidos: " + new Set([...fechas].filter(f => asistio(f,n)).map(f => f.slice(0,10))).size;
-  $("fCedula").parentElement.hidden = soloVer;
-  $("cerrar").textContent = soloVer ? "Cerrar" : "Guardar y cerrar";
-  $("fCedula").value = local["cedula"+n] || "";
-  $("ficha").showModal();
+const ultima = () => BITACORAS[Math.max(0, ...Object.keys(BITACORAS).map(Number))] || [];
+const bitacora = n => local["bit"+n] ?? ultima().includes(n);
+function ficha(n){
+  const caja = document.createElement("div"); caja.className = "ficha";
+  const total = 4 * [0,1,2,3].flatMap(s => dias(s).slice(0,5)).flatMap(d => ["M","T"].map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
+  caja.innerHTML = '<p class="ced"><label>Cédula <input inputmode="numeric" maxlength="10"></label></p><p>Horas completas del mes: <strong></strong></p><p><label><input type="checkbox"> Bitácora subida al sistema</label></p>';
+  const [cedula, check] = caja.querySelectorAll("input");
+  caja.querySelector("strong").textContent = total + " h";
+  caja.querySelector(".ced").hidden = soloVer;
+  cedula.value = local["cedula"+n] || "";
+  cedula.onchange = () => guardar("cedula"+n, cedula.value.trim());
+  check.checked = bitacora(n); check.disabled = soloVer;
+  check.onchange = () => guardar("bit"+n, check.checked);
+  return caja;
 }
-
-$("cerrar").onclick = () => { if(!soloVer) guardar("cedula"+actual, $("fCedula").value.trim()); $("ficha").close(); };
-if(window.LUGARES || typeof LUGARES !== "undefined") Object.entries(LUGARES).forEach(([hora,sitios]) => {
-  const fila = $("lugares").insertRow();
-  [hora,...sitios].forEach(t => fila.insertCell().textContent = t);
-});
+$("importar").onclick = () => $("archivo").click();
+$("archivo").onchange = async () => {
+  try{
+    const lista = Object.entries(JSON.parse(await $("archivo").files[0].text()));
+    lista.forEach(([n,c]) => guardar("cedula"+Number(n), String(c)));
+    alert(lista.length + " cédulas guardadas en este teléfono."); pintar();
+  }catch(e){ alert("No se pudo leer el archivo de cédulas."); }
+  $("archivo").value = "";
+};
 $("buscar").oninput = pintar;
 $("cual").onchange = pintar;
 document.addEventListener("gesturestart", e => e.preventDefault());
@@ -196,7 +207,7 @@ $("realizado").onclick = () => {
   const s = Number($("cual").value);
   const texto = dias(s).slice(0,5).flatMap(d => ["M","T"].map(turno => iso(d) + turno)).map(f => {
     return `ASISTENCIA["${f}"] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(n => asistio(f,n)))};`;
-  }).join("\n");
+  }).join("\n") + `\nBITACORAS[${Date.now()}] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(bitacora))};`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([texto],{type:"text/javascript"}));
   a.download = `asistencia-${iso(dias(s)[0])}.js`;
@@ -206,7 +217,7 @@ $("realizado").onclick = () => {
 async function iniciar(){
   $("login").hidden = true; $("app").hidden = false;
   $("lista").textContent = "Cargando la lista…";
-  $("realizado").hidden = soloVer;
+  $("realizado").hidden = $("importar").hidden = soloVer;
   const hoy = Math.floor((new Date() - lunes(fecha(INICIO))) / 604800000);
   $("cual").value = Math.min(3, Math.max(0, hoy)); local = {};
   if(!soloVer){ db = await abrir(); await leer(); }
