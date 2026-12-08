@@ -1,5 +1,5 @@
 // Fecha en que empezó el 4.º periodo (año-mes-día)
-const INICIO = "2026-12-07";
+const INICIO = "2026-12-01";
 
 // Reemplaza con tu lista: [número, "Nombres y Apellidos"]
 // No escribas cédulas aquí: se guardan dentro de la app, solo en tu teléfono.
@@ -140,7 +140,7 @@ const JOVENES = [
   [134, "ESPINOZA MONTAÑO CAMILA MISHEL"],
   [135, "ESPINOZA MONTAÑO ZIHARA JAMILETH"],
   [136, "ESPINOZA MORALES MARITA AIDE"],
-  [137, "ESPINOZA MORERO DERLIS JARED"],
+  [137, "ESPINOZA MOROCHO DERLIS JARED"],
   [138, "ESPINOZA ROMERO JOSE ANDRES"],
   [139, "ESPINOZA SANCHEZ BYRON ALEXANDER"],
   [140, "ESPINOZA SILVA MARCK ANTHONY"],
