@@ -37,6 +37,13 @@ input{-webkit-user-select:text;user-select:text}
 .turnos button{height:38px;padding:0;border-radius:10px;background:rgba(255,255,255,.3)}
 .turnos button[aria-pressed=true]{background:#000;border-color:#fff}
 .turnos button:disabled{cursor:default}
+.cabeza{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.cabeza .nombre{flex:1;min-width:0;padding:0}.num{flex:none}
+.texto{flex:1;min-width:0;overflow:hidden;white-space:nowrap}.texto span{display:inline-block}
+.texto span.largo{animation:desliza 5s ease-in-out infinite alternate}
+@keyframes desliza{0%,20%{transform:translateX(0)}80%,100%{transform:translateX(var(--d))}}
+.horas{flex:none;min-width:56px;padding:6px 8px;font-weight:800;font-size:.85rem}
+.joven.completo{background:#14803f}
 </style>
 </head>
 <body>
@@ -126,10 +133,20 @@ function pintar(){
     const caja = document.createElement("div"); caja.className = "joven";
     const b = document.createElement("button"); b.className = "nombre";
     const num = document.createElement("span"); num.className = "num"; num.textContent = n;
-    b.append(num, nom); b.onclick = () => abrirFicha(n,nom);
+    const texto = document.createElement("span"); texto.className = "texto";
+    texto.append(document.createElement("span")); texto.firstChild.textContent = nom;
+    b.append(num, texto);
+    const horas = document.createElement("button"); horas.className = "horas"; b.onclick = () => abrirFicha(n,nom);
     const tabla = document.createElement("div"); tabla.className = "turnos";
     const fechas = dias(Number($("cual").value)).slice(0,5);
     const nombres = ["Lun","Mar","Mié","Jue","Vie"];
+    const contar = () => {
+      const total = 4 * fechas.flatMap(d => ["M","T"].map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
+      horas.textContent = total + " h";
+      horas.setAttribute("aria-label", total + " horas esta semana");
+      caja.classList.toggle("completo", total >= 12);
+    };
+    contar(); horas.onclick = () => abrirFicha(n,nom);
     tabla.append(document.createElement("span"));
     fechas.forEach((d,i) => {
       const t = document.createElement("span"); t.textContent = nombres[i] + " " + d.getDate(); tabla.append(t);
@@ -141,11 +158,17 @@ function pintar(){
         const marcar = () => { const si = asistio(f,n); c.setAttribute("aria-pressed", si); c.textContent = si ? "✓" : ""; };
         c.setAttribute("aria-label", nombres[i] + " " + hora);
         c.disabled = soloVer; marcar();
-        c.onclick = () => { guardar(f+"|"+n, !asistio(f,n)); marcar(); };
+        c.onclick = () => { guardar(f+"|"+n, !asistio(f,n)); marcar(); contar(); };
         tabla.append(c);
       });
     });
-    caja.append(b,tabla); $("lista").append(caja);
+    const cabeza = document.createElement("div"); cabeza.className = "cabeza";
+    cabeza.append(b,horas);
+    caja.append(cabeza,tabla); $("lista").append(caja);
+  });
+  document.querySelectorAll(".texto").forEach(t => {
+    const sobra = t.firstChild.offsetWidth - t.clientWidth;
+    if(sobra > 0){ t.firstChild.style.setProperty("--d", -sobra + "px"); t.firstChild.className = "largo"; }
   });
   if(!$("lista").children.length) $("lista").textContent = "No hay nadie con ese número o nombre.";
 }
