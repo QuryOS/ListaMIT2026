@@ -63,7 +63,6 @@ input{-webkit-user-select:text;user-select:text}
 <main id="app" hidden>
   <button id="salir">Cerrar sesión</button>
   <button id="importar">Cargar cédulas</button>
-  <input id="archivo" type="file" accept=".json,application/json" hidden>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
   <div id="lista"></div>
@@ -75,6 +74,7 @@ input{-webkit-user-select:text;user-select:text}
 
 <script src="datos.js"></script>
 <script src="lugares.js"></script>
+<script src="cedulas-cifradas.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const HASH = "a5b4e73a557a8cdc11c3ace898a1bbfd78772900bc2548ddfdd1126228f588fa";
@@ -191,14 +191,17 @@ function ficha(n){
   check.onchange = () => guardar("bit"+n, check.checked);
   return caja;
 }
-$("importar").onclick = () => $("archivo").click();
-$("archivo").onchange = async () => {
+const bytes64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+$("importar").onclick = async () => {
+  const clave = prompt("Escribe la clave de las cédulas");
+  if(!clave) return;
   try{
-    const lista = Object.entries(JSON.parse(await $("archivo").files[0].text()));
-    lista.forEach(([n,c]) => guardar("cedula"+Number(n), String(c)));
-    alert(lista.length + " cédulas guardadas en este teléfono."); pintar();
-  }catch(e){ alert("No se pudo leer el archivo de cédulas."); }
-  $("archivo").value = "";
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(clave.trim().toUpperCase()), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({name:"PBKDF2", salt:bytes64(CIFRADO.salt), iterations:600000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+    const claro = await crypto.subtle.decrypt({name:"AES-GCM", iv:bytes64(CIFRADO.iv)}, k, bytes64(CIFRADO.data));
+    Object.entries(JSON.parse(new TextDecoder().decode(claro))).forEach(([n,c]) => { if(!local["cedula"+n]) guardar("cedula"+n, c); });
+    alert("Cédulas cargadas en este teléfono."); pintar();
+  }catch(e){ alert("Clave incorrecta o archivo dañado."); }
 };
 $("buscar").oninput = pintar;
 $("cual").onchange = pintar;
