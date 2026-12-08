@@ -1,0 +1,2 @@
+Sube aquí los archivos asistencia-AAAA-MM-DD.js que descarga el botón "Realizado".
+Hay un archivo por semana (la fecha es la del lunes). No les cambies el nombre.

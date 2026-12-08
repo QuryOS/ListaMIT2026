@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jóvenes en acción, 4.º periodo</title>
+<style>
+:root{color-scheme:dark;--fondo:#0e123d;--vidrio:rgba(255,255,255,.12);--borde:rgba(255,255,255,.28)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:var(--fondo);color:#fff;font:16px system-ui,sans-serif}
+header{text-align:center;padding:28px 16px 8px}h1{margin:0;font-size:1.5rem}h2{margin:6px 0 0;font-size:.95rem;font-weight:500;opacity:.8}
+main,.caja{max-width:640px;margin:auto;padding:12px}
+.caja{max-width:360px;margin:20px auto;padding:24px;background:var(--vidrio);border:1px solid var(--borde);border-radius:24px;width:calc(100% - 32px)}
+.caja h3{margin:0;text-align:center}label{display:block;margin:14px 0;font-size:.9rem}
+input,button,select{font:inherit;color:#fff;background:var(--vidrio);border:1px solid var(--borde);border-radius:14px;padding:11px}
+input{width:100%;margin-top:4px}input::placeholder{color:#c9cbe0}option{color:#000;background:#fff}
+button{cursor:pointer}.principal{width:100%;font-weight:700;margin-top:10px;background:rgba(255,255,255,.24)}
+#error{text-align:center;color:#ffc2c2}
+.joven{background:var(--vidrio);border-radius:18px;padding:10px;margin:8px 0}
+.nombre{display:flex;gap:10px;align-items:center;width:100%;border:0;background:none;padding:0 0 8px;text-align:left}
+.num{background:var(--vidrio);border:1px solid var(--borde);border-radius:10px;min-width:42px;padding:4px;text-align:center;font-weight:800}
+.semanas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.semanas button{padding:7px 0;font-size:.8rem}
+.semanas button[aria-expanded=true]{background:rgba(255,255,255,.4)}
+.dias{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px}
+.dias button{padding:6px 0;font-size:.75rem;line-height:1.35;border-radius:10px;background:rgba(255,255,255,.3)}
+.dias button[aria-pressed=true]{background:#000;border-color:#fff;font-weight:700}
+.dias button:disabled{cursor:default}
+footer{position:sticky;bottom:0;background:var(--fondo);padding:8px 0;display:flex;gap:8px}footer .principal{margin:0}
+dialog{color:#fff;background:var(--fondo);border:1px solid var(--borde);border-radius:20px;width:min(92vw,420px)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+table{width:100%;border-collapse:collapse;background:var(--vidrio);font-size:.75rem}th,td{border:1px solid var(--borde);padding:6px 3px;text-align:center;overflow-wrap:anywhere}
+details{margin:10px 0;background:var(--vidrio);border-radius:14px;padding:0 10px}summary{cursor:pointer;font-weight:700;padding:11px 0}.tabla{overflow-x:auto;padding-bottom:10px}
+</style>
+</head>
+<body>
+<header><h1>Jóvenes en acción 4.º periodo</h1><h2>Lista MIT - Machala</h2></header>
+
+<div class="caja" id="login">
+  <h3>Iniciar sesión</h3>
+  <label>Usuario <input id="usuario" placeholder="Escribe tu usuario" autocapitalize="none" autocomplete="username"></label>
+  <label>Contraseña <input id="clave" type="password" placeholder="Escribe tu contraseña" autocomplete="current-password"></label>
+  <label><input type="checkbox" style="width:auto" onchange="clave.type=this.checked?'text':'password'"> Mostrar contraseña</label>
+  <button class="principal" id="entrar">Entrar</button>
+  <p id="error" role="alert"></p>
+  <button class="principal" id="natural">Usuario natural (solo ver)</button>
+</div>
+
+<main id="app" hidden>
+  <button id="salir">Cerrar sesión</button>
+  <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
+  <input id="buscar" type="search" placeholder="Buscar por número o nombre">
+  <div id="lista"></div>
+  <footer id="pie">
+    <select id="cual" aria-label="Semana a descargar"><option value="0">Semana 1</option><option value="1">Semana 2</option><option value="2">Semana 3</option><option value="3">Semana 4</option></select>
+    <button class="principal" id="realizado">Realizado</button>
+  </footer>
+</main>
+
+<dialog id="ficha">
+  <h3 id="fNombre"></h3>
+  <p id="fTotal"></p>
+  <label>Cédula <input id="fCedula" inputmode="numeric" maxlength="10"></label>
+  <button class="principal" id="cerrar">Guardar y cerrar</button>
+</dialog>
+
+<script src="datos.js"></script>
+<script src="lugares.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const HASH = "a5b4e73a557a8cdc11c3ace898a1bbfd78772900bc2548ddfdd1126228f588fa";
+const iso = d => [d.getFullYear(), d.getMonth()+1, d.getDate()].map(n => String(n).padStart(2,"0")).join("-");
+const fecha = s => new Date(s + "T12:00");
+const sumar = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const lunes = d => sumar(d, -((d.getDay()+6)%7));
+let db, local = {}, actual, soloVer = false;
+window.ASISTENCIA = {};
+
+// IndexedDB
+const abrir = () => new Promise((ok,no) => {
+  const r = indexedDB.open("listaMIT",1);
+  r.onupgradeneeded = () => r.result.createObjectStore("datos");
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+function guardar(k,v){
+  local[k] = v;
+  const t = db.transaction("datos","readwrite");
+  t.objectStore("datos").put(v,k);
+  t.onabort = () => alert("No se pudo guardar. Revisa el espacio del teléfono.");
+}
+const leer = () => new Promise((ok,no) => {
+  const r = db.transaction("datos").objectStore("datos").openCursor();
+  r.onsuccess = () => { const c = r.result; if(!c) return ok(); local[c.key] = c.value; c.continue(); };
+  r.onerror = () => no(r.error);
+});
+
+// Carga un archivo por cada semana desde INICIO; si no existe, lo ignora
+function cargarArchivos(){
+  const tareas = [];
+  for(let d = lunes(fecha(INICIO)); d <= new Date() && d < sumar(lunes(fecha(INICIO)),28); d = sumar(d,7)){
+    tareas.push(new Promise(fin => {
+      const s = document.createElement("script");
+      s.src = `asistencia/asistencia-${iso(d)}.js?v=${Date.now()}`;
+      s.onload = s.onerror = fin;
+      document.head.append(s);
+    }));
+  }
+  return Promise.all(tareas);
+}
+
+const asistio = (f,n) => local[f+"|"+n] ?? (ASISTENCIA[f] || []).includes(n);
+const dias = s => [0,1,2,3,4,5,6].map(i => sumar(lunes(fecha(INICIO)), s*7+i));
+const limpio = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+
+function pintar(){
+  const q = limpio($("buscar").value.trim());
+  $("lista").textContent = "";
+  JOVENES.filter(([n,nom]) => !q || (/^\d+$/.test(q) ? n === Number(q) : q.split(/\s+/).every(p => limpio(nom).includes(p))))
+  .forEach(([n,nom]) => {
+    const caja = document.createElement("div"); caja.className = "joven";
+    const b = document.createElement("button"); b.className = "nombre";
+    const num = document.createElement("span"); num.className = "num"; num.textContent = n;
+    b.append(num, nom); b.onclick = () => abrirFicha(n,nom);
+    const semanas = document.createElement("div"); semanas.className = "semanas";
+    const fila = document.createElement("div"); fila.className = "dias"; fila.hidden = true;
+    [0,1,2,3].forEach(s => {
+      const bs = document.createElement("button");
+      bs.textContent = "Semana " + (s+1); bs.setAttribute("aria-expanded", false);
+      bs.onclick = () => {
+        const abierta = bs.getAttribute("aria-expanded") === "true";
+        [...semanas.children].forEach(x => x.setAttribute("aria-expanded", false));
+        bs.setAttribute("aria-expanded", !abierta);
+        fila.hidden = abierta; fila.textContent = "";
+        dias(s).forEach((d,i) => {
+          const f = iso(d), c = document.createElement("button");
+          c.innerHTML = ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"][i] + "<br>" + d.getDate();
+          c.setAttribute("aria-pressed", asistio(f,n)); c.disabled = soloVer;
+          c.onclick = () => { guardar(f+"|"+n, !asistio(f,n)); c.setAttribute("aria-pressed", asistio(f,n)); };
+          fila.append(c);
+        });
+      };
+      semanas.append(bs);
+    });
+    caja.append(b,semanas,fila); $("lista").append(caja);
+  });
+  if(!$("lista").children.length) $("lista").textContent = "No hay nadie con ese número o nombre.";
+}
+
+function abrirFicha(n,nom){
+  actual = n;
+  const fechas = new Set([...Object.keys(ASISTENCIA), ...Object.keys(local).filter(k => k.includes("|")).map(k => k.split("|")[0])]);
+  $("fNombre").textContent = n + ". " + nom;
+  $("fTotal").textContent = "Días asistidos: " + [...fechas].filter(f => asistio(f,n)).length;
+  $("fCedula").parentElement.hidden = soloVer;
+  $("cerrar").textContent = soloVer ? "Cerrar" : "Guardar y cerrar";
+  $("fCedula").value = local["cedula"+n] || "";
+  $("ficha").showModal();
+}
+
+$("cerrar").onclick = () => { if(!soloVer) guardar("cedula"+actual, $("fCedula").value.trim()); $("ficha").close(); };
+if(window.LUGARES || typeof LUGARES !== "undefined") Object.entries(LUGARES).forEach(([hora,sitios]) => {
+  const fila = $("lugares").insertRow();
+  [hora,...sitios].forEach(t => fila.insertCell().textContent = t);
+});
+$("buscar").oninput = pintar;
+$("realizado").onclick = () => {
+  const s = Number($("cual").value);
+  const texto = dias(s).map(d => {
+    const f = iso(d);
+    return `ASISTENCIA["${f}"] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(n => asistio(f,n)))};`;
+  }).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([texto],{type:"text/javascript"}));
+  a.download = `asistencia-${iso(dias(s)[0])}.js`;
+  a.click();
+};
+
+async function iniciar(){
+  $("login").hidden = true; $("app").hidden = false;
+  $("lista").textContent = "Cargando la lista…";
+  $("pie").hidden = soloVer; local = {};
+  if(!soloVer){ db = await abrir(); await leer(); }
+  await cargarArchivos();
+  pintar();
+}
+async function entrar(){
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode($("usuario").value.trim()+":"+$("clave").value));
+  const h = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,"0")).join("");
+  if(h !== HASH) return $("error").textContent = "Usuario o contraseña incorrectos.";
+  sessionStorage.setItem("ok","1"); soloVer = false; iniciar();
+}
+$("entrar").onclick = entrar;
+$("clave").onkeydown = e => { if(e.key === "Enter") entrar(); };
+$("natural").onclick = () => { sessionStorage.setItem("ok","ver"); soloVer = true; iniciar(); };
+$("salir").onclick = () => { sessionStorage.removeItem("ok"); location.reload(); };
+if(sessionStorage.getItem("ok")){ soloVer = sessionStorage.getItem("ok") === "ver"; iniciar(); }
+</script>
+</body>
+</html>
