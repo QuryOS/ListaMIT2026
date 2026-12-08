@@ -60,6 +60,10 @@ input{-webkit-user-select:text;user-select:text}
   <button class="principal" id="huella" hidden>Entrar con huella</button>
   <p id="error" role="alert"></p>
   <button class="principal" id="natural">Usuario natural (solo ver)</button>
+  <div id="soy" hidden>
+    <label>Tu cédula <input id="miCed" inputmode="numeric" maxlength="10"></label>
+    <button class="principal" id="verificar">Entrar</button>
+  </div>
 </div>
 
 <main id="app" hidden>
@@ -78,6 +82,7 @@ input{-webkit-user-select:text;user-select:text}
 <script src="datos.js"></script>
 <script src="lugares.js"></script>
 <script src="cedulas-cifradas.js"></script>
+<script src="verificacion.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const HASH = "a5b4e73a557a8cdc11c3ace898a1bbfd78772900bc2548ddfdd1126228f588fa";
@@ -197,8 +202,17 @@ function ficha(n){
   caja.querySelector("strong").textContent = total + " h";
   caja.querySelector(".ced").hidden = soloVer;
   caja.querySelector("b").textContent = cedulas[n] || "sin cargar";
-  check.checked = bitacora(n); check.disabled = soloVer;
-  check.onchange = () => guardar("bit"+n, check.checked);
+  if(soloVer){
+    const partes = [...caja.children], aviso = document.createElement("p");
+    partes.forEach(p => p.hidden = true);
+    aviso.textContent = "Verificando…"; caja.append(aviso);
+    const c = localStorage.getItem("yo") ? JSON.parse(localStorage.getItem("yo")).c : "";
+    esMia(c, n).then(si => {
+      if(!si) return aviso.textContent = "Solo puedes ver tu propia información.";
+      aviso.remove(); partes.forEach(p => p.hidden = false);
+      caja.querySelector("b").textContent = c;
+    });
+  }
   return caja;
 }
 const bytes64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -273,8 +287,18 @@ async function entrar(){
 }
 $("entrar").onclick = entrar;
 $("clave").onkeydown = e => { if(e.key === "Enter") entrar(); };
-$("natural").onclick = () => { localStorage.setItem("ok","ver"); soloVer = true; iniciar(); };
-$("salir").onclick = () => { localStorage.removeItem("ok"); location.reload(); };
+const verComoNatural = () => { localStorage.setItem("ok","ver"); soloVer = true; iniciar(); };
+$("natural").onclick = () => { if(localStorage.getItem("yo")) verComoNatural(); else $("soy").hidden = false; };
+$("verificar").onclick = () => {
+  localStorage.setItem("yo", JSON.stringify({c:$("miCed").value.trim()})); verComoNatural();
+};
+async function esMia(c, n){
+  if(!c || !window.VERIF) return false;
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(c), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({name:"PBKDF2", salt:new TextEncoder().encode(VERIF.salt+"|"+n), iterations:600000, hash:"SHA-256"}, base, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits))) === VERIF.h[n];
+}
+$("salir").onclick = () => { localStorage.removeItem("ok"); localStorage.removeItem("yo"); location.reload(); };
 $("huella").hidden = !localStorage.getItem("huella");
 const sesion = localStorage.getItem("ok");
 if(sesion === "ver"){ soloVer = true; iniciar(); }
