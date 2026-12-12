@@ -43,6 +43,8 @@ const abrir = (nom, alm, opt) => new Promise((ok,no) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
 const NOM = Object.fromEntries(JOVENES);
+const conexiones = new Set();
+const difundir = () => conexiones.forEach(c => { try{ if(c.open) c.send({tipo:"estado", abierto:activo}); }catch(e){} });
 let db, PORCED = {}, peer, activo = false, fin = 0, tic, todos = [], urls = [];
 
 async function cargarCedulas(){
@@ -65,7 +67,12 @@ function abrirPeer(){
     $("enlace").value = location.href.replace(/recepcion\.html.*/, "index.html") + "#" + cod;
     $("sesion").hidden = false; estado("Recibiendo. Mantén esta pantalla abierta.");
   });
-  peer.on("connection", c => c.on("data", d => recibir(c, d)));
+  peer.on("connection", c => {
+    conexiones.add(c);
+    c.on("open", () => c.send({tipo:"estado", abierto:activo}));
+    c.on("close", () => conexiones.delete(c));
+    c.on("data", d => recibir(c, d));
+  });
   peer.on("disconnected", () => { if(activo) peer.reconnect(); });
   peer.on("error", e => { if(e.type === "unavailable-id"){ peer.destroy(); abrirPeer(); } else estado("Error de conexión: " + e.type); });
 }
@@ -74,7 +81,7 @@ function cronometro(){
   tic = setInterval(() => {
     const s = Math.max(0, Math.round((fin - Date.now()) / 1000));
     $("reloj").textContent = String(Math.floor(s/60)).padStart(2,"0") + ":" + String(s%60).padStart(2,"0");
-    if(!s && activo){ activo = false; estado("Tiempo terminado. Ya no se reciben fotos."); }
+    if(!s && activo){ activo = false; difundir(); estado("Tiempo terminado. Ya no se reciben fotos."); }
   }, 500);
 }
 const pantalla = () => { try{ navigator.wakeLock.request("screen").catch(() => {}); }catch(e){} };
@@ -84,11 +91,12 @@ $("iniciar").onclick = () => {
   fin = Date.now() + Math.max(1, Number($("min").value) || 10) * 60000;
   activo = true; abrirPeer(); cronometro(); pantalla();
 };
-$("mas").onclick = () => { fin = Math.max(Date.now(), fin) + 600000; activo = true; estado("Recibiendo. Mantén esta pantalla abierta."); };
-$("parar").onclick = () => { activo = false; if(peer) peer.destroy(); $("sesion").hidden = true; estado("Recepción detenida."); };
+$("mas").onclick = () => { fin = Math.max(Date.now(), fin) + 600000; activo = true; difundir(); estado("Recibiendo. Mantén esta pantalla abierta."); };
+$("parar").onclick = () => { activo = false; difundir(); setTimeout(() => { if(peer) peer.destroy(); }, 300); $("sesion").hidden = true; estado("Recepción detenida."); };
 $("copiar").onclick = () => { $("enlace").select(); navigator.clipboard.writeText($("enlace").value).then(() => estado("Enlace copiado."), () => {}); };
 
 async function recibir(c, d){
+  if(!d || d.tipo !== "envio") return;
   const no = m => c.send({ok:false, msg:m});
   try{
     if(!activo) return no("El tiempo terminó. Espera la indicación para volver a enviar.");

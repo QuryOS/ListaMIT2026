@@ -324,42 +324,69 @@ function formSubida(n, ced){
 function abrirSubida(n, ced){
   const d = $("vf"), c = $("vfc"), hoyIso = iso(new Date());
   const dias = Object.keys(LUG).filter(x => x <= hoyIso).sort().reverse();
-  c.innerHTML = '<h3>Subir asistencia</h3><label>Día <select class="dia"></select></label><div class="opts"></div><div class="envio" hidden><label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Fotos de la asistencia (hasta 8) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env">Enviar foto</button></div><p class="est" role="status"></p>';
+  c.innerHTML = '<h3>Subir asistencia</h3><label>Día <select class="dia"></select></label><div class="opts"></div><div class="envio" hidden><label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Fotos de la asistencia (hasta 8) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env" disabled>Enviar foto</button></div><p class="est" role="status"></p>';
   const q = s => c.querySelector(s), est = t => q(".est").textContent = t;
   d.showModal();
   if(!dias.length){ est("Todavía no hay lugares registrados."); return; }
-  const dia = q(".dia"); let elegido = null;
+  const dia = q(".dia"); let elegido = null, peer = null, con = null, espera = null, abierto = false;
+  const refrescar = () => { q(".env").disabled = !(abierto && elegido); };
+  const cerrar = () => { abierto = false; if(peer){ try{ peer.destroy(); }catch(e){} } peer = con = null; refrescar(); };
+  d.addEventListener("close", cerrar, {once:true});
+  const comprobar = async () => {
+    const cod = q(".cod").value.trim().toUpperCase();
+    cerrar(); est("");
+    if(cod.length !== 5) return;
+    est("Comprobando código…");
+    try{
+      await cargarPeer(); peer = new Peer();
+      const nueva = await conectar(peer, cod); con = nueva;
+      nueva.on("data", m => {
+        if(m && m.tipo === "estado"){ abierto = !!m.abierto; est(abierto ? "✅ Código correcto. Recepción abierta." : "La recepción está cerrada."); refrescar(); }
+        else if(espera) espera(m);
+      });
+      nueva.on("close", () => { abierto = false; est("La recepción se cerró. Ya no puedes enviar."); refrescar(); });
+    }catch(e){ est("❌ " + e.message); }
+  };
   dias.forEach(x => dia.add(new Option(fecha(x).toLocaleDateString("es-EC", {weekday:"long", day:"numeric", month:"long"}), x)));
   dia.value = dias.includes(hoyIso) ? hoyIso : dias[0];
   q(".cod").value = location.hash.slice(1).toUpperCase();
+  q(".cod").oninput = comprobar;
   const opciones = () => {
-    const o = q(".opts"); o.textContent = ""; elegido = null; q(".envio").hidden = true; est("");
+    const o = q(".opts"); o.textContent = ""; elegido = null; q(".envio").hidden = true; refrescar();
     ["8AM a 12PM", "12PM a 4PM"].forEach((t,i) => {
       const lugar = (LUG[dia.value] || [])[i]; if(!lugar) return;
       const b = document.createElement("button"); b.className = "opt"; b.setAttribute("aria-pressed", false);
       b.innerHTML = "<b></b><br><span></span>"; b.children[0].textContent = t; b.children[2].textContent = lugar;
-      b.onclick = () => { elegido = {t, lugar}; [...o.children].forEach(x => x.setAttribute("aria-pressed", x === b)); q(".envio").hidden = false; };
+      b.onclick = () => {
+        elegido = {t, lugar}; [...o.children].forEach(x => x.setAttribute("aria-pressed", x === b));
+        const nuevo = q(".envio").hidden; q(".envio").hidden = false; refrescar();
+        if(nuevo && q(".cod").value.trim().length === 5) comprobar();
+      };
       o.append(b);
     });
     if(!o.children.length) o.textContent = "Ese día no tiene lugar registrado.";
   };
   dia.onchange = opciones; opciones();
   q(".env").onclick = async () => {
-    const cod = q(".cod").value.trim().toUpperCase(), fotos = [...q(".fotos").files];
-    if(!elegido || cod.length !== 5 || !fotos.length) return est("Elige el horario, escribe el código y elige la foto.");
+    const fotos = [...q(".fotos").files];
+    if(!fotos.length) return est("Elige la foto.");
     if(fotos.length > 8) return est("Elegiste " + fotos.length + " fotos. Envía máximo 8 a la vez y luego manda las demás en otro envío.");
-    q(".env").disabled = true; est("Conectando…"); let peer;
+    q(".env").disabled = true;
     try{
-      await cargarPeer(); peer = new Peer();
-      const con = await conectar(peer, cod), nombre = JOVENES.find(j => j[0] === n)[1];
+      const nombre = JOVENES.find(j => j[0] === n)[1];
       for(let i = 0; i < fotos.length; i++){
         est("Enviando foto " + (i+1) + " de " + fotos.length + "…");
-        const r = await enviarUna(con, {tipo:"envio", nombre, cedula:ced, dia:dia.value, lugar:elegido.lugar, turno:elegido.t, foto:await comprimir(fotos[i])});
+        const buf = await comprimir(fotos[i]);
+        const r = await new Promise((ok,no) => {
+          const t = setTimeout(() => no(new Error("El receptor no respondió.")), 40000);
+          espera = m => { clearTimeout(t); espera = null; ok(m); };
+          con.send({tipo:"envio", nombre, cedula:ced, dia:dia.value, lugar:elegido.lugar, turno:elegido.t, foto:buf});
+        });
         if(!r.ok) throw new Error(r.msg);
       }
       est("✅ Asistencia enviada. ¡Gracias!");
     }catch(e){ est("❌ " + e.message); }
-    finally{ q(".env").disabled = false; if(peer) peer.destroy(); }
+    finally{ refrescar(); }
   };
 }
 const bytes64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
