@@ -324,7 +324,7 @@ function formSubida(n, ced){
 function abrirSubida(n, ced){
   const d = $("vf"), c = $("vfc"), hoyIso = iso(new Date());
   const dias = Object.keys(LUG).filter(x => x <= hoyIso).sort().reverse();
-  c.innerHTML = '<h3>Subir asistencia</h3><label>Día <select class="dia"></select></label><div class="opts"></div><div class="envio" hidden><label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Fotos de la asistencia (hasta 4) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env">Enviar foto</button></div><p class="est" role="status"></p>';
+  c.innerHTML = '<h3>Subir asistencia</h3><label>Día <select class="dia"></select></label><div class="opts"></div><div class="envio" hidden><label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Fotos de la asistencia (hasta 8) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env">Enviar foto</button></div><p class="est" role="status"></p>';
   const q = s => c.querySelector(s), est = t => q(".est").textContent = t;
   d.showModal();
   if(!dias.length){ est("Todavía no hay lugares registrados."); return; }
@@ -345,8 +345,9 @@ function abrirSubida(n, ced){
   };
   dia.onchange = opciones; opciones();
   q(".env").onclick = async () => {
-    const cod = q(".cod").value.trim().toUpperCase(), fotos = [...q(".fotos").files].slice(0,4);
+    const cod = q(".cod").value.trim().toUpperCase(), fotos = [...q(".fotos").files];
     if(!elegido || cod.length !== 5 || !fotos.length) return est("Elige el horario, escribe el código y elige la foto.");
+    if(fotos.length > 8) return est("Elegiste " + fotos.length + " fotos. Envía máximo 8 a la vez y luego manda las demás en otro envío.");
     q(".env").disabled = true; est("Conectando…"); let peer;
     try{
       await cargarPeer(); peer = new Peer();
