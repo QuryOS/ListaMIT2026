@@ -96,7 +96,7 @@ async function recibir(c, d){
     if(!n) return no("Esa cédula no está en la lista.");
     if(!d.foto || d.foto.byteLength > 4e6) return no("La foto es muy grande o no llegó.");
     const e = {n, nombre:String(d.nombre || "").slice(0,80), cedula:ced, lugar:String(d.lugar || "").slice(0,60), turno:String(d.turno || "").slice(0,20),
-      fecha:hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
+      fecha:/^\d{4}-\d{2}-\d{2}$/.test(d.dia || "") && d.dia <= hoy() ? d.dia : hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
     await pedir(db.transaction("envios", "readwrite").objectStore("envios").add(e));
     c.send({ok:true}); await pintar();
   }catch(x){ no("Error al guardar."); }
