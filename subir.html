@@ -18,7 +18,7 @@ option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font
 <label>Cédula <input id="ced" inputmode="numeric" maxlength="10"></label>
 <label>Lugar <select id="lugar"></select></label>
 <label>Horario <select id="turno"><option>8AM a 12PM</option><option>12PM a 4PM</option></select></label>
-<label>Foto de la asistencia (hasta 3) <input id="fotos" type="file" accept="image/*" multiple></label>
+<label>Foto de la asistencia (hasta 4) <input id="fotos" type="file" accept="image/*" multiple></label>
 <button class="p" id="enviar">Enviar foto</button>
 <p id="estado" role="status"></p></div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
@@ -47,7 +47,7 @@ const enviarUna = (c,d) => new Promise((ok,no) => {
   c.once("data", r => { clearTimeout(t); ok(r); }); c.send(d);
 });
 $("enviar").onclick = async () => {
-  const cod = $("cod").value.trim().toUpperCase(), nombre = $("nombre").value.trim(), ced = $("ced").value.trim(), fotos = [...$("fotos").files].slice(0,3);
+  const cod = $("cod").value.trim().toUpperCase(), nombre = $("nombre").value.trim(), ced = $("ced").value.trim(), fotos = [...$("fotos").files].slice(0,4);
   if(cod.length !== 5 || nombre.length < 5 || !/^\d{10}$/.test(ced) || !fotos.length) return estado("Completa el código, tu nombre, tu cédula (10 números) y elige la foto.");
   localStorage.setItem("sub", JSON.stringify({nombre, ced}));
   $("enviar").disabled = true; estado("Conectando…");

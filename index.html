@@ -46,7 +46,7 @@ input{-webkit-user-select:text;user-select:text}
 .joven.completo{background:#14803f}
 .ficha p{margin:10px 4px}.ficha input[type=checkbox]{width:22px;height:22px;margin:0 8px 0 0;vertical-align:middle;accent-color:#000}
 .joven{content-visibility:auto;contain-intrinsic-size:auto 175px}
-#galeria{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:10px}#galeria img{width:100%;height:140px;object-fit:cover;border-radius:12px}#galeria p{margin:4px 0 0;font-size:.72rem}
+.galeria{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:10px}.galeria img{width:100%;height:140px;object-fit:cover;border-radius:12px}.galeria p{margin:4px 0 0;font-size:.72rem}
 </style>
 </head>
 <body>
@@ -72,7 +72,6 @@ input{-webkit-user-select:text;user-select:text}
   <button id="activar" hidden>Activar huella</button>
   <a href="recepcion.html" id="recep" hidden><button>Recibir asistencias</button></a>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
-  <details id="fotosDet" hidden><summary>Fotos de asistencia</summary><label>Fecha <select id="fdia"></select></label><div id="galeria"></div></details>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
   <p id="nadie" hidden>No hay nadie con ese número o nombre.</p>
   <div id="lista"></div>
@@ -206,6 +205,7 @@ function ficha(n){
   caja.querySelector("strong").textContent = total + " h";
   caja.querySelector(".ced").hidden = soloVer;
   caja.querySelector("b").textContent = cedulas[n] || "sin cargar";
+  if(!soloVer) caja.append(misFotos(n));
   if(soloVer){
     const partes = [...caja.children], aviso = document.createElement("p");
     partes.forEach(p => p.hidden = true);
@@ -215,7 +215,7 @@ function ficha(n){
       if(!si) return aviso.textContent = "Solo puedes ver tu propia información.";
       aviso.remove(); partes.forEach(p => p.hidden = false);
       caja.querySelector("b").textContent = c;
-      caja.append(formSubida(n, c));
+      caja.append(misFotos(n), formSubida(n, c));
     });
   }
   return caja;
@@ -230,19 +230,45 @@ function cargarFotos(){
   }));
   return Promise.all(t);
 }
-function pintarFotos(){
-  const sel = $("fdia"), dias = Object.keys(FOTOS).sort().reverse(), v = sel.value, nom = Object.fromEntries(JOVENES);
-  sel.textContent = ""; dias.forEach(d => sel.add(new Option(d)));
-  if(dias.includes(v)) sel.value = v;
-  $("fotosDet").hidden = !dias.length; $("galeria").textContent = "";
-  (FOTOS[sel.value] || []).slice().sort((a,b) => a.hora.localeCompare(b.hora)).forEach(e => {
-    const c = document.createElement("div"), im = document.createElement("img"), p = document.createElement("p");
-    im.loading = "lazy"; im.src = "fotos/" + sel.value + "/" + e.f; im.onclick = () => window.open(im.src);
-    p.textContent = e.n + ". " + nom[e.n] + " · " + e.lugar + " · " + e.turno + " · " + e.hora;
-    c.append(im, p); $("galeria").append(c);
-  });
+function misFotos(n){
+  const caja = document.createElement("div"), b = document.createElement("button"), v = document.createElement("div");
+  b.className = "principal"; b.textContent = "Ver mis asistencias"; v.hidden = true;
+  const nom = JOVENES.find(j => j[0] === n)[1];
+  const mostrar = () => {
+    const lista = Object.keys(FOTOS).sort().flatMap(d => FOTOS[d].filter(e => e.n === n).sort((a,c) => a.hora.localeCompare(c.hora)).map(e => ({...e, d})));
+    v.textContent = "";
+    if(!lista.length){ v.textContent = "Todavía no hay fotos de asistencia."; return; }
+    const g = document.createElement("div"); g.className = "galeria";
+    lista.forEach(e => {
+      const c = document.createElement("div"), im = document.createElement("img"), p = document.createElement("p");
+      im.loading = "lazy"; im.src = "fotos/" + e.d + "/" + e.f; im.onclick = () => window.open(im.src);
+      p.textContent = e.d + " · " + e.lugar + " · " + e.turno + " · " + e.hora;
+      c.append(im, p); g.append(c);
+    });
+    const dl = document.createElement("button"); dl.className = "principal"; dl.textContent = "Descargar mis fotos";
+    dl.onclick = () => descargarFotos(lista, n, nom, dl);
+    v.append(g, dl);
+  };
+  b.onclick = () => { v.hidden = !v.hidden; if(!v.hidden) mostrar(); };
+  caja.append(b, v); return caja;
 }
-$("fdia").onchange = pintarFotos;
+async function descargarFotos(lista, n, nom, btn){
+  btn.disabled = true; btn.textContent = "Preparando…";
+  try{
+    if(!window.JSZip) await new Promise((ok,no) => {
+      const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+      s.onload = ok; s.onerror = () => no(new Error("revisa tu internet")); document.head.append(s);
+    });
+    const z = new JSZip(), cuenta = {};
+    for(const e of lista){
+      const k = e.d + e.turno; cuenta[k] = (cuenta[k] || 0) + 1;
+      z.file(e.d + " " + e.turno.replace(/ /g,"") + " " + cuenta[k] + ".jpg", await (await fetch("fotos/" + e.d + "/" + e.f)).blob());
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await z.generateAsync({type:"blob"}));
+    a.download = n + "-" + nom.replace(/ /g,"_") + "-asistencias.zip"; a.click();
+  }catch(e){ alert("No se pudieron descargar las fotos: " + e.message); }
+  btn.disabled = false; btn.textContent = "Descargar mis fotos";
+}
 const cargarPeer = () => window.Peer ? Promise.resolve() : new Promise((ok,no) => {
   const s = document.createElement("script");
   s.src = "https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js";
@@ -267,13 +293,13 @@ const enviarUna = (c, d) => new Promise((ok,no) => {
 function formSubida(n, ced){
   const caja = document.createElement("div"), abrir = document.createElement("button"), f = document.createElement("div");
   abrir.className = "principal"; abrir.textContent = "Subir asistencia"; f.hidden = true;
-  f.innerHTML = '<label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Lugar <select class="lugar"></select></label><label>Horario <select class="turno"><option>8AM a 12PM</option><option>12PM a 4PM</option></select></label><label>Foto de la asistencia (hasta 3) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env">Enviar foto</button><p class="est" role="status"></p>';
+  f.innerHTML = '<label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Lugar <select class="lugar"></select></label><label>Horario <select class="turno"><option>8AM a 12PM</option><option>12PM a 4PM</option></select></label><label>Foto de la asistencia (hasta 4) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env">Enviar foto</button><p class="est" role="status"></p>';
   const q = c => f.querySelector(c), est = t => q(".est").textContent = t;
   (window.SITIOS || []).forEach(s => q(".lugar").add(new Option(s)));
   q(".cod").value = location.hash.slice(1).toUpperCase();
   abrir.onclick = () => { f.hidden = !f.hidden; };
   q(".env").onclick = async () => {
-    const cod = q(".cod").value.trim().toUpperCase(), fotos = [...q(".fotos").files].slice(0,3);
+    const cod = q(".cod").value.trim().toUpperCase(), fotos = [...q(".fotos").files].slice(0,4);
     if(cod.length !== 5 || !fotos.length) return est("Escribe el código y elige la foto.");
     q(".env").disabled = true; est("Conectando…"); let peer;
     try{
@@ -351,7 +377,7 @@ async function iniciar(){
   $("cual").value = Math.min(3, Math.max(0, hoy)); local = {};
   if(!soloVer){ db = await abrir(); await leer(); }
   await cargarArchivos(); await cargarFotos();
-  pintar(); pintarFotos();
+  pintar();
   if(!soloVer){ await cargarCedulas(); pintar(); }
 }
 async function entrar(){
