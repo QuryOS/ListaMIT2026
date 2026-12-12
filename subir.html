@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Enviar asistencia</title>
+<style>:root{color-scheme:dark;--f:#0e123d;--v:rgba(255,255,255,.12);--b:rgba(255,255,255,.28)}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+input,select{-webkit-user-select:text;user-select:text}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:var(--f);color:#fff;font:16px system-ui,sans-serif;touch-action:pan-x pan-y}
+header{text-align:center;padding:24px 16px 4px}h1{margin:0;font-size:1.4rem}h2{margin:4px 0;font-size:.9rem;font-weight:500;opacity:.8}
+main{max-width:640px;margin:auto;padding:12px}.v{background:var(--v);border:1px solid var(--b);border-radius:20px;padding:16px;margin:10px 0}
+label{display:block;margin:12px 0;font-size:.9rem}input,select,button{font:inherit;color:#fff;background:var(--v);border:1px solid var(--b);border-radius:14px;padding:11px;width:100%}
+option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font-weight:700;margin-top:8px}
+.fila{display:flex;gap:8px}.fila>*{flex:1}</style></head><body>
+<header><h1>Enviar asistencia</h1><h2>Jóvenes en acción 4.º periodo</h2></header>
+<main><div class="v">
+<label>Código <input id="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label>
+<label>Nombres y apellidos <input id="nombre" autocomplete="name"></label>
+<label>Cédula <input id="ced" inputmode="numeric" maxlength="10"></label>
+<label>Lugar <select id="lugar"></select></label>
+<label>Horario <select id="turno"><option>8AM a 12PM</option><option>12PM a 4PM</option></select></label>
+<label>Foto de la asistencia (hasta 3) <input id="fotos" type="file" accept="image/*" multiple></label>
+<button class="p" id="enviar">Enviar foto</button>
+<p id="estado" role="status"></p></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="sitios.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const estado = t => $("estado").textContent = t;
+SITIOS.forEach(s => $("lugar").add(new Option(s)));
+$("cod").value = location.hash.slice(1).toUpperCase();
+try{ const g = JSON.parse(localStorage.getItem("sub") || "{}"); $("nombre").value = g.nombre || ""; $("ced").value = g.ced || ""; }catch(e){}
+async function comprimir(f){
+  const img = await createImageBitmap(f), s = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const cv = document.createElement("canvas"); cv.width = Math.round(img.width*s); cv.height = Math.round(img.height*s);
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  return (await new Promise(r => cv.toBlob(r, "image/jpeg", .7))).arrayBuffer();
+}
+let peer;
+const conectar = cod => new Promise((ok,no) => {
+  peer = new Peer();
+  const t = setTimeout(() => no(new Error("No se pudo conectar. Revisa el código y que la recepción siga abierta.")), 20000);
+  peer.on("error", e => { clearTimeout(t); no(new Error(e.type === "peer-unavailable" ? "Código incorrecto o la recepción ya cerró." : "Error de conexión: " + e.type)); });
+  peer.on("open", () => { const c = peer.connect("mitlist-" + cod, {reliable:true}); c.on("open", () => { clearTimeout(t); ok(c); }); });
+});
+const enviarUna = (c,d) => new Promise((ok,no) => {
+  const t = setTimeout(() => no(new Error("El receptor no respondió.")), 40000);
+  c.once("data", r => { clearTimeout(t); ok(r); }); c.send(d);
+});
+$("enviar").onclick = async () => {
+  const cod = $("cod").value.trim().toUpperCase(), nombre = $("nombre").value.trim(), ced = $("ced").value.trim(), fotos = [...$("fotos").files].slice(0,3);
+  if(cod.length !== 5 || nombre.length < 5 || !/^\d{10}$/.test(ced) || !fotos.length) return estado("Completa el código, tu nombre, tu cédula (10 números) y elige la foto.");
+  localStorage.setItem("sub", JSON.stringify({nombre, ced}));
+  $("enviar").disabled = true; estado("Conectando…");
+  try{
+    const c = await conectar(cod);
+    for(let i = 0; i < fotos.length; i++){
+      estado("Enviando foto " + (i+1) + " de " + fotos.length + "…");
+      const r = await enviarUna(c, {tipo:"envio", nombre, cedula:ced, lugar:$("lugar").value, turno:$("turno").value, foto:await comprimir(fotos[i])});
+      if(!r.ok) throw new Error(r.msg);
+    }
+    estado("✅ Asistencia enviada. ¡Gracias!");
+  }catch(e){ estado("❌ " + e.message); }
+  finally{ $("enviar").disabled = false; if(peer) peer.destroy(); }
+};
+</script></body></html>

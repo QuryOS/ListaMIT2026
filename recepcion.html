@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Recepción de asistencias</title>
+<style>:root{color-scheme:dark;--f:#0e123d;--v:rgba(255,255,255,.12);--b:rgba(255,255,255,.28)}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+input,select{-webkit-user-select:text;user-select:text}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:var(--f);color:#fff;font:16px system-ui,sans-serif;touch-action:pan-x pan-y}
+header{text-align:center;padding:24px 16px 4px}h1{margin:0;font-size:1.4rem}h2{margin:4px 0;font-size:.9rem;font-weight:500;opacity:.8}
+main{max-width:640px;margin:auto;padding:12px}.v{background:var(--v);border:1px solid var(--b);border-radius:20px;padding:16px;margin:10px 0}
+label{display:block;margin:12px 0;font-size:.9rem}input,select,button{font:inherit;color:#fff;background:var(--v);border:1px solid var(--b);border-radius:14px;padding:11px;width:100%}
+option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font-weight:700;margin-top:8px}
+.fila{display:flex;gap:8px}.fila>*{flex:1}
+#reloj{font-size:3rem;font-weight:800;text-align:center}.mini{font-size:.8rem}.foto{display:flex;gap:10px;align-items:center}.foto img{width:84px;height:84px;object-fit:cover;border-radius:12px}
+#faltan{max-height:300px;overflow:auto;font-size:.8rem;white-space:pre-line}</style></head><body>
+<header><h1>Recepción de asistencias</h1><h2>Solo administradores</h2></header>
+<main id="bloq" class="v" hidden><p>Primero entra como administrador en la lista.</p><a href="index.html"><button class="p">Ir a la lista</button></a></main>
+<main id="app" hidden>
+<div class="v"><label>Minutos para recibir <input id="min" type="number" value="10" min="1" max="120"></label>
+<button class="p" id="iniciar">Iniciar recepción</button><p id="estado" role="status"></p></div>
+<div class="v" id="sesion" hidden><div id="reloj">00:00</div>
+<p style="text-align:center">Código: <b id="codigo" style="font-size:1.6rem"></b></p>
+<input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
+<div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
+<div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
+<div id="faltan" hidden></div><button id="borrar" style="margin-top:8px">Borrar todo</button></div>
+<div id="lista"></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="datos.js"></script><script src="cedulas-cifradas.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const estado = t => $("estado").textContent = t;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const hoy = () => { const d = new Date(); return [d.getFullYear(), d.getMonth()+1, d.getDate()].map(n => String(n).padStart(2,"0")).join("-"); };
+const pedir = r => new Promise((ok,no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const abrir = (nom, alm, opt) => new Promise((ok,no) => {
+  const r = indexedDB.open(nom, 1);
+  r.onupgradeneeded = () => { if(!r.result.objectStoreNames.contains(alm)) r.result.createObjectStore(alm, opt); };
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const NOM = Object.fromEntries(JOVENES);
+let db, PORCED = {}, peer, activo = false, fin = 0, tic, todos = [], urls = [];
+
+async function cargarCedulas(){
+  const d = await abrir("listaMIT", "datos");
+  let base = await pedir(d.transaction("datos").objectStore("datos").get("claveCed"));
+  if(!base){
+    const c = prompt("Clave de las cédulas"); if(!c) throw new Error("Sin clave");
+    base = await crypto.subtle.importKey("raw", new TextEncoder().encode(c.trim().toUpperCase()), "PBKDF2", false, ["deriveKey"]);
+  }
+  const k = await crypto.subtle.deriveKey({name:"PBKDF2", salt:b64(CIFRADO.salt), iterations:600000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+  const claro = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64(CIFRADO.iv)}, k, b64(CIFRADO.data));
+  PORCED = Object.fromEntries(Object.entries(JSON.parse(new TextDecoder().decode(claro))).map(([n,c]) => [c, Number(n)]));
+}
+
+function abrirPeer(){
+  const cod = [...crypto.getRandomValues(new Uint8Array(5))].map(b => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[b % 31]).join("");
+  peer = new Peer("mitlist-" + cod);
+  peer.on("open", () => {
+    $("codigo").textContent = cod;
+    $("enlace").value = location.href.replace(/recepcion\.html.*/, "index.html") + "#" + cod;
+    $("sesion").hidden = false; estado("Recibiendo. Mantén esta pantalla abierta.");
+  });
+  peer.on("connection", c => c.on("data", d => recibir(c, d)));
+  peer.on("disconnected", () => { if(activo) peer.reconnect(); });
+  peer.on("error", e => { if(e.type === "unavailable-id"){ peer.destroy(); abrirPeer(); } else estado("Error de conexión: " + e.type); });
+}
+function cronometro(){
+  clearInterval(tic);
+  tic = setInterval(() => {
+    const s = Math.max(0, Math.round((fin - Date.now()) / 1000));
+    $("reloj").textContent = String(Math.floor(s/60)).padStart(2,"0") + ":" + String(s%60).padStart(2,"0");
+    if(!s && activo){ activo = false; estado("Tiempo terminado. Ya no se reciben fotos."); }
+  }, 500);
+}
+const pantalla = () => { try{ navigator.wakeLock.request("screen").catch(() => {}); }catch(e){} };
+document.addEventListener("visibilitychange", () => { if(activo && !document.hidden) pantalla(); });
+$("iniciar").onclick = () => {
+  if(peer) peer.destroy();
+  fin = Date.now() + Math.max(1, Number($("min").value) || 10) * 60000;
+  activo = true; abrirPeer(); cronometro(); pantalla();
+};
+$("mas").onclick = () => { fin = Math.max(Date.now(), fin) + 600000; activo = true; estado("Recibiendo. Mantén esta pantalla abierta."); };
+$("parar").onclick = () => { activo = false; if(peer) peer.destroy(); $("sesion").hidden = true; estado("Recepción detenida."); };
+$("copiar").onclick = () => { $("enlace").select(); navigator.clipboard.writeText($("enlace").value).then(() => estado("Enlace copiado."), () => {}); };
+
+async function recibir(c, d){
+  const no = m => c.send({ok:false, msg:m});
+  try{
+    if(!activo) return no("El tiempo terminó. Espera la indicación para volver a enviar.");
+    const ced = String(d.cedula || "").trim(), n = PORCED[ced];
+    if(!n) return no("Esa cédula no está en la lista.");
+    if(!d.foto || d.foto.byteLength > 4e6) return no("La foto es muy grande o no llegó.");
+    const e = {n, nombre:String(d.nombre || "").slice(0,80), cedula:ced, lugar:String(d.lugar || "").slice(0,60), turno:String(d.turno || "").slice(0,20),
+      fecha:hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
+    await pedir(db.transaction("envios", "readwrite").objectStore("envios").add(e));
+    c.send({ok:true}); await pintar();
+  }catch(x){ no("Error al guardar."); }
+}
+const filtrados = () => todos.filter(e => $("fecha").value === "todas" || e.fecha === ($("fecha").value || hoy()));
+async function pintar(){
+  todos = await pedir(db.transaction("envios").objectStore("envios").getAll());
+  const fechas = [...new Set(todos.map(e => e.fecha))]; if(!fechas.includes(hoy())) fechas.push(hoy());
+  fechas.sort().reverse();
+  const sel = $("fecha"), v = sel.value || hoy(); sel.textContent = "";
+  fechas.concat("todas").forEach(f => sel.add(new Option(f === "todas" ? "Todas las fechas" : f, f)));
+  sel.value = fechas.includes(v) || v === "todas" ? v : hoy();
+  const lista = filtrados(); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  $("cuenta").textContent = new Set(lista.map(e => e.n)).size + " personas · " + lista.length + " fotos";
+  $("lista").textContent = "";
+  lista.slice().reverse().forEach(e => {
+    const u = URL.createObjectURL(e.foto); urls.push(u);
+    const t = document.createElement("div"); t.className = "v foto";
+    const im = document.createElement("img"); im.src = u; im.onclick = () => window.open(u);
+    const x = document.createElement("div");
+    x.innerHTML = "<b></b><div class='mini'></div><div class='mini'></div>";
+    x.children[0].textContent = e.n + ". " + NOM[e.n];
+    x.children[1].textContent = e.lugar + " · " + e.turno;
+    x.children[2].textContent = e.fecha + " " + e.hora + (e.nombre.toLowerCase() === NOM[e.n].toLowerCase() ? "" : " · escribió: " + e.nombre);
+    t.append(im, x); $("lista").append(t);
+  });
+}
+$("fecha").onchange = pintar;
+$("quien").onclick = () => {
+  const ya = new Set(filtrados().map(e => e.n)), f = $("faltan");
+  f.textContent = JOVENES.filter(j => !ya.has(j[0])).map(j => j[0] + ". " + j[1]).join("\n");
+  f.hidden = !f.hidden;
+};
+$("borrar").onclick = async () => {
+  if(!confirm("¿Borrar TODAS las fotos recibidas? Descarga la página antes.")) return;
+  await pedir(db.transaction("envios", "readwrite").objectStore("envios").clear()); pintar();
+};
+$("bajar").onclick = async () => {
+  const lista = filtrados(); if(!lista.length) return alert("No hay envíos para descargar.");
+  const url = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+  let filas = "";
+  for(const e of lista) filas += "<tr><td>" + e.n + "</td><td>" + esc(NOM[e.n]) + "</td><td>" + esc(e.nombre) + "</td><td>" + esc(e.cedula) + "</td><td>" + esc(e.lugar) + "</td><td>" + esc(e.turno) + "</td><td>" + e.fecha + " " + e.hora + "</td><td><img src='" + await url(e.foto) + "'></td></tr>";
+  const html = "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Asistencias</title><style>body{font:14px system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}th{background:#0e123d;color:#fff}img{max-width:240px;border-radius:6px}.w{overflow-x:auto}</style></head><body><h1>Jóvenes en acción 4.º periodo · Lista MIT - Machala</h1><p><b>Documento privado.</b> Contiene cédulas y fotos. No lo publiques. Fecha: " + esc($("fecha").value) + " · " + lista.length + " fotos.</p><div class='w'><table><tr><th>N.º</th><th>Nombre en la lista</th><th>Nombre escrito</th><th>Cédula</th><th>Lugar</th><th>Horario</th><th>Recibida</th><th>Foto</th></tr>" + filas + "</table></div></body></html>";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], {type:"text/html"}));
+  a.download = "asistencias-" + $("fecha").value + ".html"; a.click();
+};
+(async () => {
+  if(localStorage.getItem("ok") !== "1"){ $("bloq").hidden = false; return; }
+  $("app").hidden = false;
+  try{ db = await abrir("recepcion", "envios", {keyPath:"id", autoIncrement:true}); await pintar(); }
+  catch(e){ estado("No se pudo abrir el almacenamiento del teléfono."); $("iniciar").disabled = true; return; }
+  try{ await cargarCedulas(); }
+  catch(e){ estado("No se pudieron leer las cédulas (clave incorrecta). Recarga e inténtalo de nuevo."); $("iniciar").disabled = true; }
+})();
+</script></body></html>

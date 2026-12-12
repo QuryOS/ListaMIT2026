@@ -69,6 +69,7 @@ input{-webkit-user-select:text;user-select:text}
 <main id="app" hidden>
   <button id="salir">Cerrar sesión</button>
   <button id="activar" hidden>Activar huella</button>
+  <a href="recepcion.html" id="recep" hidden><button>Recibir asistencias</button></a>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
   <p id="nadie" hidden>No hay nadie con ese número o nombre.</p>
@@ -83,6 +84,7 @@ input{-webkit-user-select:text;user-select:text}
 <script src="lugares.js"></script>
 <script src="cedulas-cifradas.js"></script>
 <script src="verificacion.js"></script>
+<script src="sitios.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const HASH = "a5b4e73a557a8cdc11c3ace898a1bbfd78772900bc2548ddfdd1126228f588fa";
@@ -211,9 +213,57 @@ function ficha(n){
       if(!si) return aviso.textContent = "Solo puedes ver tu propia información.";
       aviso.remove(); partes.forEach(p => p.hidden = false);
       caja.querySelector("b").textContent = c;
+      caja.append(formSubida(n, c));
     });
   }
   return caja;
+}
+const cargarPeer = () => window.Peer ? Promise.resolve() : new Promise((ok,no) => {
+  const s = document.createElement("script");
+  s.src = "https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js";
+  s.onload = ok; s.onerror = () => no(new Error("No se pudo cargar la conexión. Revisa tu internet."));
+  document.head.append(s);
+});
+async function comprimir(f){
+  const img = await createImageBitmap(f), s = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const cv = document.createElement("canvas"); cv.width = Math.round(img.width*s); cv.height = Math.round(img.height*s);
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  return (await new Promise(r => cv.toBlob(r, "image/jpeg", .7))).arrayBuffer();
+}
+const conectar = (peer, cod) => new Promise((ok,no) => {
+  const t = setTimeout(() => no(new Error("No se pudo conectar. Revisa el código y que la recepción siga abierta.")), 20000);
+  peer.on("error", e => { clearTimeout(t); no(new Error(e.type === "peer-unavailable" ? "Código incorrecto o la recepción ya cerró." : "Error de conexión: " + e.type)); });
+  peer.on("open", () => { const c = peer.connect("mitlist-" + cod, {reliable:true}); c.on("open", () => { clearTimeout(t); ok(c); }); });
+});
+const enviarUna = (c, d) => new Promise((ok,no) => {
+  const t = setTimeout(() => no(new Error("El receptor no respondió.")), 40000);
+  c.once("data", r => { clearTimeout(t); ok(r); }); c.send(d);
+});
+function formSubida(n, ced){
+  const caja = document.createElement("div"), abrir = document.createElement("button"), f = document.createElement("div");
+  abrir.className = "principal"; abrir.textContent = "Subir asistencia"; f.hidden = true;
+  f.innerHTML = '<label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Lugar <select class="lugar"></select></label><label>Horario <select class="turno"><option>8AM a 12PM</option><option>12PM a 4PM</option></select></label><label>Foto de la asistencia (hasta 3) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env">Enviar foto</button><p class="est" role="status"></p>';
+  const q = c => f.querySelector(c), est = t => q(".est").textContent = t;
+  (window.SITIOS || []).forEach(s => q(".lugar").add(new Option(s)));
+  q(".cod").value = location.hash.slice(1).toUpperCase();
+  abrir.onclick = () => { f.hidden = !f.hidden; };
+  q(".env").onclick = async () => {
+    const cod = q(".cod").value.trim().toUpperCase(), fotos = [...q(".fotos").files].slice(0,3);
+    if(cod.length !== 5 || !fotos.length) return est("Escribe el código y elige la foto.");
+    q(".env").disabled = true; est("Conectando…"); let peer;
+    try{
+      await cargarPeer(); peer = new Peer();
+      const c = await conectar(peer, cod), nombre = JOVENES.find(j => j[0] === n)[1];
+      for(let i = 0; i < fotos.length; i++){
+        est("Enviando foto " + (i+1) + " de " + fotos.length + "…");
+        const r = await enviarUna(c, {tipo:"envio", nombre, cedula:ced, lugar:q(".lugar").value, turno:q(".turno").value, foto:await comprimir(fotos[i])});
+        if(!r.ok) throw new Error(r.msg);
+      }
+      est("✅ Asistencia enviada. ¡Gracias!");
+    }catch(e){ est("❌ " + e.message); }
+    finally{ q(".env").disabled = false; if(peer) peer.destroy(); }
+  };
+  caja.append(abrir, f); return caja;
 }
 const bytes64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function cargarCedulas(){
@@ -270,7 +320,7 @@ $("realizado").onclick = () => {
 async function iniciar(){
   $("login").hidden = true; $("app").hidden = false;
   $("lista").textContent = "Cargando la lista…";
-  $("realizado").hidden = soloVer; cedulas = {};
+  $("realizado").hidden = soloVer; $("recep").hidden = soloVer; cedulas = {};
   $("activar").hidden = soloVer || !window.PublicKeyCredential || !!localStorage.getItem("huella");
   const hoy = Math.floor((new Date() - lunes(fecha(INICIO))) / 604800000);
   $("cual").value = Math.min(3, Math.max(0, hoy)); local = {};
