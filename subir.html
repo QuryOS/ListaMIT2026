@@ -30,10 +30,10 @@ SITIOS.forEach(s => $("lugar").add(new Option(s)));
 $("cod").value = location.hash.slice(1).toUpperCase();
 try{ const g = JSON.parse(localStorage.getItem("sub") || "{}"); $("nombre").value = g.nombre || ""; $("ced").value = g.ced || ""; }catch(e){}
 async function comprimir(f){
-  const img = await createImageBitmap(f), s = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const img = await createImageBitmap(f), s = Math.min(1, 1024 / Math.max(img.width, img.height));
   const cv = document.createElement("canvas"); cv.width = Math.round(img.width*s); cv.height = Math.round(img.height*s);
   cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-  return (await new Promise(r => cv.toBlob(r, "image/jpeg", .7))).arrayBuffer();
+  return (await new Promise(r => cv.toBlob(r, "image/jpeg", .65))).arrayBuffer();
 }
 let peer;
 const conectar = cod => new Promise((ok,no) => {

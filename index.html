@@ -46,6 +46,7 @@ input{-webkit-user-select:text;user-select:text}
 .joven.completo{background:#14803f}
 .ficha p{margin:10px 4px}.ficha input[type=checkbox]{width:22px;height:22px;margin:0 8px 0 0;vertical-align:middle;accent-color:#000}
 .joven{content-visibility:auto;contain-intrinsic-size:auto 175px}
+#galeria{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:10px}#galeria img{width:100%;height:140px;object-fit:cover;border-radius:12px}#galeria p{margin:4px 0 0;font-size:.72rem}
 </style>
 </head>
 <body>
@@ -71,6 +72,7 @@ input{-webkit-user-select:text;user-select:text}
   <button id="activar" hidden>Activar huella</button>
   <a href="recepcion.html" id="recep" hidden><button>Recibir asistencias</button></a>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Hora</th><th>Lun</th><th>Mar</th><th>Mié</th><th>Jue</th><th>Vie</th></tr></table></div></details>
+  <details id="fotosDet" hidden><summary>Fotos de asistencia</summary><label>Fecha <select id="fdia"></select></label><div id="galeria"></div></details>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
   <p id="nadie" hidden>No hay nadie con ese número o nombre.</p>
   <div id="lista"></div>
@@ -218,6 +220,29 @@ function ficha(n){
   }
   return caja;
 }
+window.FOTOS = {};
+function cargarFotos(){
+  const t = [], tope = sumar(fecha(INICIO), 40);
+  for(let d = fecha(INICIO); d <= new Date() && d < tope; d = sumar(d,1)) for(const k of [1,2]) t.push(new Promise(fin => {
+    const s = document.createElement("script");
+    s.src = "fotos/" + iso(d) + "/datos-" + k + ".js?v=" + Date.now();
+    s.onload = s.onerror = fin; document.head.append(s);
+  }));
+  return Promise.all(t);
+}
+function pintarFotos(){
+  const sel = $("fdia"), dias = Object.keys(FOTOS).sort().reverse(), v = sel.value, nom = Object.fromEntries(JOVENES);
+  sel.textContent = ""; dias.forEach(d => sel.add(new Option(d)));
+  if(dias.includes(v)) sel.value = v;
+  $("fotosDet").hidden = !dias.length; $("galeria").textContent = "";
+  (FOTOS[sel.value] || []).slice().sort((a,b) => a.hora.localeCompare(b.hora)).forEach(e => {
+    const c = document.createElement("div"), im = document.createElement("img"), p = document.createElement("p");
+    im.loading = "lazy"; im.src = "fotos/" + sel.value + "/" + e.f; im.onclick = () => window.open(im.src);
+    p.textContent = e.n + ". " + nom[e.n] + " · " + e.lugar + " · " + e.turno + " · " + e.hora;
+    c.append(im, p); $("galeria").append(c);
+  });
+}
+$("fdia").onchange = pintarFotos;
 const cargarPeer = () => window.Peer ? Promise.resolve() : new Promise((ok,no) => {
   const s = document.createElement("script");
   s.src = "https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js";
@@ -225,10 +250,10 @@ const cargarPeer = () => window.Peer ? Promise.resolve() : new Promise((ok,no) =
   document.head.append(s);
 });
 async function comprimir(f){
-  const img = await createImageBitmap(f), s = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const img = await createImageBitmap(f), s = Math.min(1, 1024 / Math.max(img.width, img.height));
   const cv = document.createElement("canvas"); cv.width = Math.round(img.width*s); cv.height = Math.round(img.height*s);
   cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-  return (await new Promise(r => cv.toBlob(r, "image/jpeg", .7))).arrayBuffer();
+  return (await new Promise(r => cv.toBlob(r, "image/jpeg", .65))).arrayBuffer();
 }
 const conectar = (peer, cod) => new Promise((ok,no) => {
   const t = setTimeout(() => no(new Error("No se pudo conectar. Revisa el código y que la recepción siga abierta.")), 20000);
@@ -325,8 +350,8 @@ async function iniciar(){
   const hoy = Math.floor((new Date() - lunes(fecha(INICIO))) / 604800000);
   $("cual").value = Math.min(3, Math.max(0, hoy)); local = {};
   if(!soloVer){ db = await abrir(); await leer(); }
-  await cargarArchivos();
-  pintar();
+  await cargarArchivos(); await cargarFotos();
+  pintar(); pintarFotos();
   if(!soloVer){ await cargarCedulas(); pintar(); }
 }
 async function entrar(){

@@ -23,9 +23,12 @@ option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font
 <input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
 <div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
 <div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
+<select id="adm" style="margin-top:8px"><option value="1">Soy administrador 1</option><option value="2">Soy administrador 2</option></select>
+<button id="zip" style="margin-top:8px">Descargar fotos para GitHub (ZIP)</button>
 <div id="faltan" hidden></div><button id="borrar" style="margin-top:8px">Borrar todo</button></div>
 <div id="lista"></div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="datos.js"></script><script src="cedulas-cifradas.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -126,6 +129,25 @@ $("quien").onclick = () => {
   const ya = new Set(filtrados().map(e => e.n)), f = $("faltan");
   f.textContent = JOVENES.filter(j => !ya.has(j[0])).map(j => j[0] + ". " + j[1]).join("\n");
   f.hidden = !f.hidden;
+};
+$("adm").value = localStorage.getItem("adm") || "1";
+$("adm").onchange = () => localStorage.setItem("adm", $("adm").value);
+$("zip").onclick = async () => {
+  const f = $("fecha").value, k = $("adm").value;
+  if(f === "todas") return alert("Elige una fecha.");
+  const lista = filtrados(); if(!lista.length) return alert("No hay fotos en esa fecha.");
+  if(!window.JSZip) return alert("No se pudo cargar el compresor. Revisa tu internet.");
+  const z = new JSZip(), cuenta = {}, datos = [];
+  for(const e of lista){
+    cuenta[e.n] = (cuenta[e.n] || 0) + 1;
+    const nom = e.n + "-" + k + "-" + cuenta[e.n] + ".jpg";
+    z.file("fotos/" + f + "/" + nom, e.foto);
+    datos.push({n:e.n, lugar:e.lugar, turno:e.turno, hora:e.hora, f:nom});
+  }
+  z.file("fotos/" + f + "/datos-" + k + ".js", "window.FOTOS = window.FOTOS || {};\nFOTOS[" + JSON.stringify(f) + "] = (FOTOS[" + JSON.stringify(f) + "] || []).concat(" + JSON.stringify(datos) + ");\n");
+  z.file("LEEME-fotos.txt", "Sube este ZIP a la página principal del repositorio.");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(await z.generateAsync({type:"blob"}));
+  a.download = "fotos-" + f + "-admin" + k + ".zip"; a.click();
 };
 $("borrar").onclick = async () => {
   if(!confirm("¿Borrar TODAS las fotos recibidas? Descarga la página antes.")) return;
