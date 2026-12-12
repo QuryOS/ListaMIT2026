@@ -47,6 +47,7 @@ input{-webkit-user-select:text;user-select:text}
 .ficha p{margin:10px 4px}.ficha input[type=checkbox]{width:22px;height:22px;margin:0 8px 0 0;vertical-align:middle;accent-color:#000}
 .joven{content-visibility:auto;contain-intrinsic-size:auto 175px}
 .galeria{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:10px}.galeria img{width:100%;height:140px;object-fit:cover;border-radius:12px}.galeria p{margin:4px 0 0;font-size:.72rem}
+#vfc img{width:100%;border-radius:12px;margin:4px 0}#vfc h3{margin:0;text-transform:capitalize}#vfc h4{margin:14px 0 4px}#vfc p{margin:2px 0;font-size:.85rem}dialog{max-height:85vh;overflow:auto}
 </style>
 </head>
 <body>
@@ -81,6 +82,7 @@ input{-webkit-user-select:text;user-select:text}
   </footer>
 </main>
 
+<dialog id="vf"><div id="vfc"></div><button class="principal" id="vfx">Cerrar</button></dialog>
 <script src="datos.js"></script>
 <script src="lugares.js"></script>
 <script src="cedulas-cifradas.js"></script>
@@ -166,11 +168,15 @@ function pintar(){
     [["M","8AM a 12PM"],["T","12PM a 4PM"]].forEach(([turno,hora]) => {
       const t = document.createElement("span"); t.textContent = hora; tabla.append(t);
       fechas.forEach((d,i) => {
-        const f = iso(d) + turno, c = document.createElement("button");
+        const dia = iso(d), f = dia + turno, c = document.createElement("button");
         const marcar = () => { const si = asistio(f,n); c.setAttribute("aria-pressed", si); c.textContent = si ? "✓" : ""; };
         c.setAttribute("aria-label", nombres[i] + " " + hora);
-        c.disabled = soloVer; marcar();
-        c.onclick = () => { guardar(f+"|"+n, !asistio(f,n)); marcar(); contar(); };
+        marcar();
+        c.onclick = () => {
+          if(soloVer){ if(asistio(f,n)) abrirDia(n, dia); return; }
+          guardar(f+"|"+n, !asistio(f,n)); marcar(); contar();
+        };
+        c.oncontextmenu = e => { e.preventDefault(); if(asistio(f,n)) abrirDia(n, dia); };
         tabla.append(c);
       });
     });
@@ -231,26 +237,38 @@ function cargarFotos(){
   return Promise.all(t);
 }
 function misFotos(n){
-  const caja = document.createElement("div"), b = document.createElement("button"), v = document.createElement("div");
-  b.className = "principal"; b.textContent = "Ver mis asistencias"; v.hidden = true;
-  const nom = JOVENES.find(j => j[0] === n)[1];
-  const mostrar = () => {
-    const lista = Object.keys(FOTOS).sort().flatMap(d => FOTOS[d].filter(e => e.n === n).sort((a,c) => a.hora.localeCompare(c.hora)).map(e => ({...e, d})));
-    v.textContent = "";
-    if(!lista.length){ v.textContent = "Todavía no hay fotos de asistencia."; return; }
-    const g = document.createElement("div"); g.className = "galeria";
-    lista.forEach(e => {
-      const c = document.createElement("div"), im = document.createElement("img"), p = document.createElement("p");
-      im.loading = "lazy"; im.src = "fotos/" + e.d + "/" + e.f; im.onclick = () => window.open(im.src);
-      p.textContent = e.d + " · " + e.lugar + " · " + e.turno + " · " + e.hora;
-      c.append(im, p); g.append(c);
-    });
-    const dl = document.createElement("button"); dl.className = "principal"; dl.textContent = "Descargar mis fotos";
-    dl.onclick = () => descargarFotos(lista, n, nom, dl);
-    v.append(g, dl);
+  const nom = JOVENES.find(j => j[0] === n)[1], b = document.createElement("button");
+  b.className = "principal"; b.textContent = "Descargar mis fotos";
+  b.onclick = () => {
+    const lista = Object.keys(FOTOS).sort().flatMap(d => FOTOS[d].filter(e => e.n === n).map(e => ({...e, d})));
+    if(!lista.length) return alert("Todavía no hay fotos de asistencia.");
+    descargarFotos(lista, n, nom, b);
   };
-  b.onclick = () => { v.hidden = !v.hidden; if(!v.hidden) mostrar(); };
-  caja.append(b, v); return caja;
+  return b;
+}
+const verif = {};
+async function abrirDia(n, dia){
+  const d = $("vf"), c = $("vfc"), nom = JOVENES.find(j => j[0] === n)[1];
+  c.textContent = "Verificando…"; d.showModal();
+  let ok = !soloVer;
+  if(soloVer){
+    const yo = JSON.parse(localStorage.getItem("yo") || "null");
+    ok = verif[n] ?? (verif[n] = await esMia(yo ? yo.c : "", n));
+  }
+  c.textContent = "";
+  const t = document.createElement("h3"); t.textContent = fecha(dia).toLocaleDateString("es-EC", {weekday:"long", day:"numeric", month:"long"}); c.append(t);
+  const sub = document.createElement("p"); sub.textContent = n + ". " + nom; c.append(sub);
+  if(!ok){ const p = document.createElement("p"); p.textContent = "Solo puedes ver tus propias fotos."; c.append(p); return; }
+  ["8AM a 12PM", "12PM a 4PM"].forEach(turno => {
+    const h4 = document.createElement("h4"); h4.textContent = turno; c.append(h4);
+    const fotos = (FOTOS[dia] || []).filter(e => e.n === n && e.turno === turno);
+    if(!fotos.length){ const p = document.createElement("p"); p.textContent = "Sin fotos en este horario."; c.append(p); }
+    fotos.forEach(e => {
+      const im = document.createElement("img"), p = document.createElement("p");
+      im.loading = "lazy"; im.src = "fotos/" + dia + "/" + e.f; im.onclick = () => window.open(im.src);
+      p.textContent = e.lugar + " · " + e.hora; c.append(im, p);
+    });
+  });
 }
 async function descargarFotos(lista, n, nom, btn){
   btn.disabled = true; btn.textContent = "Preparando…";
@@ -354,6 +372,8 @@ $("huella").onclick = async () => {
   }catch(e){ $("error").textContent = "No se verificó la huella. Intenta de nuevo o usa tu contraseña."; }
 };
 let espera;
+$("vfx").onclick = () => $("vf").close();
+$("vf").onclick = e => { if(e.target === $("vf")) $("vf").close(); };
 $("buscar").oninput = () => { clearTimeout(espera); espera = setTimeout(filtrar, 200); };
 $("cual").onchange = pintar;
 document.addEventListener("gesturestart", e => e.preventDefault());
