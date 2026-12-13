@@ -19,13 +19,15 @@ option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font
 <div class="v"><label>Minutos para recibir <input id="min" type="number" value="10" min="1" max="120"></label>
 <button class="p" id="iniciar">Iniciar recepción</button><p id="estado" role="status"></p></div>
 <div class="v" id="sesion" hidden><div id="reloj">00:00</div>
+<p id="ses" class="mini" style="text-align:center"></p>
 <p style="text-align:center">Código: <b id="codigo" style="font-size:1.6rem"></b></p>
 <input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
 <div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
 <div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
 <select id="adm" style="margin-top:8px"><option value="1">Soy administrador 1</option><option value="2">Soy administrador 2</option></select>
 <button id="zip" style="margin-top:8px">Descargar fotos para GitHub (ZIP)</button>
-<div id="faltan" hidden></div><button id="borrar" style="margin-top:8px">Borrar todo</button></div>
+<div id="faltan" hidden></div><button id="borrarFecha" style="margin-top:8px">Borrar fotos de esta fecha</button>
+<button id="borrar" style="margin-top:8px">Borrar todo</button></div>
 <div id="lista"></div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -43,6 +45,8 @@ const abrir = (nom, alm, opt) => new Promise((ok,no) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
 const NOM = Object.fromEntries(JOVENES);
+let forzarFecha = null;
+const ses = {n:0, p:new Set()};
 const conexiones = new Set();
 const difundir = () => conexiones.forEach(c => { try{ if(c.open) c.send({tipo:"estado", abierto:activo}); }catch(e){} });
 let db, PORCED = {}, peer, activo = false, fin = 0, tic, todos = [], urls = [];
@@ -87,6 +91,7 @@ function cronometro(){
 const pantalla = () => { try{ navigator.wakeLock.request("screen").catch(() => {}); }catch(e){} };
 document.addEventListener("visibilitychange", () => { if(activo && !document.hidden) pantalla(); });
 $("iniciar").onclick = () => {
+  ses.n = 0; ses.p.clear(); $("ses").textContent = "";
   if(peer) peer.destroy();
   fin = Date.now() + Math.max(1, Number($("min").value) || 10) * 60000;
   activo = true; abrirPeer(); cronometro(); pantalla();
@@ -104,9 +109,11 @@ async function recibir(c, d){
     if(!n) return no("Esa cédula no está en la lista.");
     if(!d.foto || d.foto.byteLength > 4e6) return no("La foto es muy grande o no llegó.");
     const e = {n, nombre:String(d.nombre || "").slice(0,80), cedula:ced, lugar:String(d.lugar || "").slice(0,60), turno:String(d.turno || "").slice(0,20),
-      fecha:/^\d{4}-\d{2}-\d{2}$/.test(d.dia || "") && d.dia <= hoy() ? d.dia : hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
+      recibida:hoy(), fecha:/^\d{4}-\d{2}-\d{2}$/.test(d.dia || "") && d.dia <= hoy() ? d.dia : hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
     await pedir(db.transaction("envios", "readwrite").objectStore("envios").add(e));
-    c.send({ok:true}); await pintar();
+    c.send({ok:true});
+    ses.n++; ses.p.add(n); $("ses").textContent = "Recibidas en esta sesión: " + ses.n + " fotos de " + ses.p.size + " personas";
+    forzarFecha = e.fecha; await pintar();
   }catch(x){ no("Error al guardar."); }
 }
 const filtrados = () => todos.filter(e => $("fecha").value === "todas" || e.fecha === ($("fecha").value || hoy()));
@@ -133,23 +140,30 @@ async function pintar(){
   todos = await pedir(db.transaction("envios").objectStore("envios").getAll());
   const fechas = [...new Set(todos.map(e => e.fecha).concat(Object.keys(GH)))]; if(!fechas.includes(hoy())) fechas.push(hoy());
   fechas.sort().reverse();
-  const sel = $("fecha"), v = sel.value || hoy(); sel.textContent = "";
+  const sel = $("fecha"), v = forzarFecha || sel.value || hoy(); forzarFecha = null; sel.textContent = "";
   fechas.concat("todas").forEach(f => sel.add(new Option(f === "todas" ? "Todas las fechas" : f, f)));
   sel.value = fechas.includes(v) || v === "todas" ? v : hoy();
   const lista = unir(sel.value); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   $("cuenta").textContent = new Set(lista.map(e => e.n)).size + " personas · " + lista.length + " fotos";
   $("lista").textContent = "";
-  lista.slice().reverse().forEach(e => {
+  const tarjeta = e => {
     let src = e.ruta; if(e.foto){ src = URL.createObjectURL(e.foto); urls.push(src); }
     const t = document.createElement("div"); t.className = "v foto";
     const im = document.createElement("img"); im.loading = "lazy"; im.src = src; im.onclick = () => window.open(src);
     const x = document.createElement("div");
     x.innerHTML = "<b></b><div class='mini'></div><div class='mini'></div>";
     x.children[0].textContent = e.n + ". " + NOM[e.n];
-    x.children[1].textContent = e.lugar + " · " + e.turno;
-    x.children[2].textContent = e.fecha + " " + e.hora + (e.foto && e.nombre.toLowerCase() !== NOM[e.n].toLowerCase() ? " · escribió: " + e.nombre : "");
-    t.append(im, x); $("lista").append(t);
-  });
+    x.children[1].textContent = e.lugar + " · " + e.turno + " · " + (e.foto ? "en el teléfono" : "en GitHub");
+    x.children[2].textContent = "Día " + e.fecha + " · " + (e.recibida ? "recibida " + e.recibida + " " : "") + e.hora + (e.foto && e.nombre.toLowerCase() !== NOM[e.n].toLowerCase() ? " · escribió: " + e.nombre : "");
+    t.append(im, x); return t;
+  };
+  const recientes = todos.slice().sort((a,b) => b.id - a.id).slice(0, 12);
+  if(recientes.length){
+    const h = document.createElement("h3"); h.textContent = "Últimas recibidas en este teléfono"; $("lista").append(h);
+    recientes.forEach(e => $("lista").append(tarjeta(e)));
+    const h2 = document.createElement("h3"); h2.textContent = "Fotos de " + (sel.value === "todas" ? "todas las fechas" : sel.value); $("lista").append(h2);
+  }
+  lista.slice().reverse().forEach(e => $("lista").append(tarjeta(e)));
 }
 $("fecha").onchange = pintar;
 $("quien").onclick = async () => {
@@ -185,6 +199,15 @@ $("zip").onclick = async () => {
     await new Promise(r => setTimeout(r, 1200));
   }
   if(partes.length > 1) alert("Se descargaron " + partes.length + " ZIP. Sube todos a GitHub, uno por uno.");
+};
+$("borrarFecha").onclick = async () => {
+  const f = $("fecha").value;
+  if(f === "todas") return alert("Elige una fecha.");
+  const ids = todos.filter(e => e.fecha === f).map(e => e.id);
+  if(!ids.length) return alert("No hay fotos de esa fecha en este teléfono.");
+  if(!confirm("¿Borrar las " + ids.length + " fotos del " + f + " que están en este teléfono? Las que ya están en GitHub no se tocan.")) return;
+  const s = db.transaction("envios", "readwrite").objectStore("envios"); ids.forEach(id => s.delete(id));
+  await new Promise(ok => { s.transaction.oncomplete = ok; }); pintar();
 };
 $("borrar").onclick = async () => {
   if(!confirm("¿Borrar TODAS las fotos recibidas? Descarga la página antes.")) return;
