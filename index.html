@@ -254,7 +254,7 @@ function cargarFotos(){
 }
 function misFotos(n){
   const nom = JOVENES.find(j => j[0] === n)[1], b = document.createElement("button");
-  b.className = "principal"; b.textContent = "Descargar mis fotos";
+  b.className = "principal"; b.textContent = soloVer ? "Descargar mis fotos" : "Descargar fotos";
   b.onclick = () => {
     const lista = Object.keys(FOTOS).sort().flatMap(d => FOTOS[d].filter(e => e.n === n).map(e => ({...e, d})));
     if(!lista.length) return alert("Todavía no hay fotos de asistencia.");
@@ -287,7 +287,7 @@ async function abrirDia(n, dia){
   });
 }
 async function descargarFotos(lista, n, nom, btn){
-  btn.disabled = true; btn.textContent = "Preparando…";
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = "Preparando…";
   try{
     if(!window.JSZip) await new Promise((ok,no) => {
       const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
@@ -301,7 +301,7 @@ async function descargarFotos(lista, n, nom, btn){
     const a = document.createElement("a"); a.href = URL.createObjectURL(await z.generateAsync({type:"blob"}));
     a.download = n + "-" + nom.replace(/ /g,"_") + "-asistencias.zip"; a.click();
   }catch(e){ alert("No se pudieron descargar las fotos: " + e.message); }
-  btn.disabled = false; btn.textContent = "Descargar mis fotos";
+  btn.disabled = false; btn.textContent = txt;
 }
 const LUG = typeof LUGARES !== "undefined" ? LUGARES : {};
 Object.keys(LUG).sort().reverse().forEach(dia => {

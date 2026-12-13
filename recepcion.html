@@ -23,7 +23,6 @@ option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font
 <input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
 <div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
 <div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
-<button id="bajarGh" style="margin-top:8px">Descargar página (fotos de GitHub)</button>
 <select id="adm" style="margin-top:8px"><option value="1">Soy administrador 1</option><option value="2">Soy administrador 2</option></select>
 <button id="zip" style="margin-top:8px">Descargar fotos para GitHub (ZIP)</button>
 <div id="faltan" hidden></div><button id="borrar" style="margin-top:8px">Borrar todo</button></div>
@@ -111,33 +110,54 @@ async function recibir(c, d){
   }catch(x){ no("Error al guardar."); }
 }
 const filtrados = () => todos.filter(e => $("fecha").value === "todas" || e.fecha === ($("fecha").value || hoy()));
+const isoDe = d => [d.getFullYear(), d.getMonth()+1, d.getDate()].map(n => String(n).padStart(2,"0")).join("-");
+let GH = {};
+async function cargarGitHub(){
+  window.FOTOS = {}; const t = [], d = new Date(INICIO + "T12:00");
+  for(let i = 0; i < 70 && d <= new Date(); i++, d.setDate(d.getDate() + 1)) for(const k of [1,2]) t.push(new Promise(fin => {
+    const s = document.createElement("script"); s.src = "fotos/" + isoDe(d) + "/datos-" + k + ".js?v=" + Date.now();
+    s.onload = s.onerror = fin; document.head.append(s);
+  }));
+  await Promise.all(t); GH = window.FOTOS;
+}
+function unir(f){
+  const cedDe = Object.fromEntries(Object.entries(PORCED).map(([c,n]) => [n, c])), g = {};
+  const grupo = k => g[k] = g[k] || {gh:[], loc:[]};
+  Object.keys(GH).filter(fe => f === "todas" || fe === f).forEach(fe => GH[fe].forEach(e => {
+    grupo([fe, e.n, e.turno, e.hora].join("|")).gh.push({n:e.n, nombre:NOM[e.n], cedula:cedDe[e.n] || "", lugar:e.lugar, turno:e.turno, fecha:fe, hora:e.hora, ruta:"fotos/" + fe + "/" + e.f});
+  }));
+  todos.filter(e => f === "todas" || e.fecha === f).forEach(e => grupo([e.fecha, e.n, e.turno, e.hora].join("|")).loc.push(e));
+  return Object.values(g).flatMap(x => x.gh.concat(x.loc.slice(x.gh.length))).sort((a,b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+}
 async function pintar(){
   todos = await pedir(db.transaction("envios").objectStore("envios").getAll());
-  const fechas = [...new Set(todos.map(e => e.fecha))]; if(!fechas.includes(hoy())) fechas.push(hoy());
+  const fechas = [...new Set(todos.map(e => e.fecha).concat(Object.keys(GH)))]; if(!fechas.includes(hoy())) fechas.push(hoy());
   fechas.sort().reverse();
   const sel = $("fecha"), v = sel.value || hoy(); sel.textContent = "";
   fechas.concat("todas").forEach(f => sel.add(new Option(f === "todas" ? "Todas las fechas" : f, f)));
   sel.value = fechas.includes(v) || v === "todas" ? v : hoy();
-  const lista = filtrados(); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const lista = unir(sel.value); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   $("cuenta").textContent = new Set(lista.map(e => e.n)).size + " personas · " + lista.length + " fotos";
   $("lista").textContent = "";
   lista.slice().reverse().forEach(e => {
-    const u = URL.createObjectURL(e.foto); urls.push(u);
+    let src = e.ruta; if(e.foto){ src = URL.createObjectURL(e.foto); urls.push(src); }
     const t = document.createElement("div"); t.className = "v foto";
-    const im = document.createElement("img"); im.src = u; im.onclick = () => window.open(u);
+    const im = document.createElement("img"); im.loading = "lazy"; im.src = src; im.onclick = () => window.open(src);
     const x = document.createElement("div");
     x.innerHTML = "<b></b><div class='mini'></div><div class='mini'></div>";
     x.children[0].textContent = e.n + ". " + NOM[e.n];
     x.children[1].textContent = e.lugar + " · " + e.turno;
-    x.children[2].textContent = e.fecha + " " + e.hora + (e.nombre.toLowerCase() === NOM[e.n].toLowerCase() ? "" : " · escribió: " + e.nombre);
+    x.children[2].textContent = e.fecha + " " + e.hora + (e.foto && e.nombre.toLowerCase() !== NOM[e.n].toLowerCase() ? " · escribió: " + e.nombre : "");
     t.append(im, x); $("lista").append(t);
   });
 }
 $("fecha").onchange = pintar;
-$("quien").onclick = () => {
-  const ya = new Set(filtrados().map(e => e.n)), f = $("faltan");
-  f.textContent = JOVENES.filter(j => !ya.has(j[0])).map(j => j[0] + ". " + j[1]).join("\n");
-  f.hidden = !f.hidden;
+$("quien").onclick = async () => {
+  const f = $("faltan"); if(!f.hidden){ f.hidden = true; return; }
+  f.hidden = false; f.textContent = "Calculando…";
+  await cargarGitHub();
+  const ya = new Set(unir($("fecha").value || hoy()).map(e => e.n)), faltan = JOVENES.filter(j => !ya.has(j[0]));
+  f.textContent = faltan.length ? "Faltan " + faltan.length + " de " + JOVENES.length + "\n" + faltan.map(j => j[0] + ". " + j[1]).join("\n") : "Todos enviaron.";
 };
 $("adm").value = localStorage.getItem("adm") || "1";
 $("adm").onchange = () => localStorage.setItem("adm", $("adm").value);
@@ -174,37 +194,28 @@ async function bajarHtml(lista, fechaTxt){
   if(!lista.length) return alert("No hay envíos para descargar.");
   const url = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
   let filas = "";
-  for(const e of lista) filas += "<tr><td>" + e.n + "</td><td>" + esc(NOM[e.n]) + "</td><td>" + esc(e.nombre) + "</td><td>" + esc(e.cedula) + "</td><td>" + esc(e.lugar) + "</td><td>" + esc(e.turno) + "</td><td>" + e.fecha + " " + e.hora + "</td><td><img src='" + await url(e.foto) + "'></td></tr>";
+  for(let i = 0; i < lista.length; i++){
+    const e = lista[i]; estado("Preparando… " + (i+1) + " de " + lista.length);
+    const blob = e.foto || await (await fetch(e.ruta)).blob();
+    filas += "<tr><td>" + e.n + "</td><td>" + esc(NOM[e.n]) + "</td><td>" + esc(e.nombre) + "</td><td>" + esc(e.cedula) + "</td><td>" + esc(e.lugar) + "</td><td>" + esc(e.turno) + "</td><td>" + e.fecha + " " + e.hora + "</td><td><img src='" + await url(blob) + "'></td></tr>";
+  }
+  estado("");
   const html = "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Asistencias</title><style>body{font:14px system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}th{background:#0e123d;color:#fff}img{max-width:240px;border-radius:6px}.w{overflow-x:auto}</style></head><body><h1>Jóvenes en acción 4.º periodo · Lista MIT - Machala</h1><p><b>Documento privado.</b> Contiene cédulas y fotos. No lo publiques. Fecha: " + esc(fechaTxt) + " · " + lista.length + " fotos.</p><div class='w'><table><tr><th>N.º</th><th>Nombre en la lista</th><th>Nombre escrito</th><th>Cédula</th><th>Lugar</th><th>Horario</th><th>Recibida</th><th>Foto</th></tr>" + filas + "</table></div></body></html>";
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], {type:"text/html"}));
-  a.download = "asistencias-" + fechaTxt + ".html"; a.click();
+  a.download = "asistencias-" + fechaTxt.replace(/\s+/g, "-") + ".html"; a.click();
 }
-$("bajar").onclick = () => bajarHtml(filtrados(), $("fecha").value);
-$("bajarGh").onclick = async () => {
-  const f = $("fecha").value;
-  if(f === "todas") return alert("Elige una fecha.");
-  window.FOTOS = {};
-  await Promise.all([1,2].map(k => new Promise(fin => {
-    const s = document.createElement("script"); s.src = "fotos/" + f + "/datos-" + k + ".js?v=" + Date.now();
-    s.onload = s.onerror = fin; document.head.append(s);
-  })));
-  const items = FOTOS[f] || [];
-  if(!items.length) return alert("No hay fotos subidas a GitHub en esa fecha.");
-  const cedDe = Object.fromEntries(Object.entries(PORCED).map(([c,n]) => [n, c]));
-  const lista = [];
+$("bajar").onclick = async () => {
+  const b = $("bajar"), f = $("fecha").value || hoy(); b.disabled = true; estado("Buscando fotos…");
   try{
-    for(let i = 0; i < items.length; i++){
-      estado("Bajando fotos de GitHub… " + (i+1) + " de " + items.length);
-      const e = items[i], r = await fetch("fotos/" + f + "/" + e.f);
-      lista.push({n:e.n, nombre:NOM[e.n], cedula:cedDe[e.n] || "", lugar:e.lugar, turno:e.turno, fecha:f, hora:e.hora, foto:await r.blob()});
-    }
-    estado(""); await bajarHtml(lista, f);
-  }catch(x){ estado("No se pudieron bajar las fotos de GitHub."); }
+    await cargarGitHub(); await pintar();
+    await bajarHtml(unir(f), f === "todas" ? "todas las fechas" : f);
+  }catch(e){ estado("No se pudo preparar la página. Revisa tu internet."); }
+  b.disabled = false;
 };
 (async () => {
   if(localStorage.getItem("ok") !== "1"){ $("bloq").hidden = false; return; }
   $("app").hidden = false;
-  try{ db = await abrir("recepcion", "envios", {keyPath:"id", autoIncrement:true}); await pintar(); }
+  try{ db = await abrir("recepcion", "envios", {keyPath:"id", autoIncrement:true}); await pintar(); cargarGitHub().then(pintar).catch(() => {}); }
   catch(e){ estado("No se pudo abrir el almacenamiento del teléfono."); $("iniciar").disabled = true; return; }
   try{ await cargarCedulas(); }
   catch(e){ estado("No se pudieron leer las cédulas (clave incorrecta). Recarga e inténtalo de nuevo."); $("iniciar").disabled = true; }
