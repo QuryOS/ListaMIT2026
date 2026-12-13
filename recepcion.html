@@ -143,7 +143,7 @@ async function pintar(){
   const sel = $("fecha"), v = forzarFecha || sel.value || hoy(); forzarFecha = null; sel.textContent = "";
   fechas.concat("todas").forEach(f => sel.add(new Option(f === "todas" ? "Todas las fechas" : f, f)));
   sel.value = fechas.includes(v) || v === "todas" ? v : hoy();
-  const lista = unir(sel.value); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const lista = filtrados(); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   $("cuenta").textContent = new Set(lista.map(e => e.n)).size + " personas · " + lista.length + " fotos";
   $("lista").textContent = "";
   const tarjeta = e => {
@@ -169,9 +169,14 @@ $("fecha").onchange = pintar;
 $("quien").onclick = async () => {
   const f = $("faltan"); if(!f.hidden){ f.hidden = true; return; }
   f.hidden = false; f.textContent = "Calculando…";
-  await cargarGitHub();
-  const ya = new Set(unir($("fecha").value || hoy()).map(e => e.n)), faltan = JOVENES.filter(j => !ya.has(j[0]));
-  f.textContent = faltan.length ? "Faltan " + faltan.length + " de " + JOVENES.length + "\n" + faltan.map(j => j[0] + ". " + j[1]).join("\n") : "Todos enviaron.";
+  await cargarGitHub(); await pintar();
+  const fe = $("fecha").value || hoy(), envios = unir(fe), cuenta = {};
+  envios.forEach(e => cuenta[e.n] = (cuenta[e.n] || 0) + 1);
+  const faltan = JOVENES.filter(j => !cuenta[j[0]]), enviaron = JOVENES.filter(j => cuenta[j[0]]);
+  f.textContent = "Fecha: " + (fe === "todas" ? "todas" : fe) + " (teléfono + GitHub)\n\n"
+    + (faltan.length ? "FALTAN " + faltan.length + " de " + JOVENES.length + "\n" + faltan.map(j => j[0] + ". " + j[1]).join("\n") : "Todos enviaron.")
+    + "\n\nENVIARON " + enviaron.length + " personas, " + envios.length + " fotos\n"
+    + enviaron.map(j => j[0] + ". " + j[1] + " — " + cuenta[j[0]] + (cuenta[j[0]] === 1 ? " foto" : " fotos")).join("\n");
 };
 $("adm").value = localStorage.getItem("adm") || "1";
 $("adm").onchange = () => localStorage.setItem("adm", $("adm").value);
@@ -230,7 +235,7 @@ async function bajarHtml(lista, fechaTxt){
 $("bajar").onclick = async () => {
   const b = $("bajar"), f = $("fecha").value || hoy(); b.disabled = true; estado("Buscando fotos…");
   try{
-    await cargarGitHub(); await pintar();
+    await cargarGitHub();
     await bajarHtml(unir(f), f === "todas" ? "todas las fechas" : f);
   }catch(e){ estado("No se pudo preparar la página. Revisa tu internet."); }
   b.disabled = false;
@@ -238,7 +243,7 @@ $("bajar").onclick = async () => {
 (async () => {
   if(localStorage.getItem("ok") !== "1"){ $("bloq").hidden = false; return; }
   $("app").hidden = false;
-  try{ db = await abrir("recepcion", "envios", {keyPath:"id", autoIncrement:true}); await pintar(); cargarGitHub().then(pintar).catch(() => {}); }
+  try{ db = await abrir("recepcion", "envios", {keyPath:"id", autoIncrement:true}); await pintar(); }
   catch(e){ estado("No se pudo abrir el almacenamiento del teléfono."); $("iniciar").disabled = true; return; }
   try{ await cargarCedulas(); }
   catch(e){ estado("No se pudieron leer las cédulas (clave incorrecta). Recarga e inténtalo de nuevo."); $("iniciar").disabled = true; }
