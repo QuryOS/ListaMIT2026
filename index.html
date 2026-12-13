@@ -285,6 +285,13 @@ async function abrirDia(n, dia){
       p.textContent = e.lugar + " · " + e.hora; c.append(im, p);
     });
   });
+  const otras = (FOTOS[dia] || []).filter(e => e.n === n && e.turno !== "8AM a 12PM" && e.turno !== "12PM a 4PM");
+  if(otras.length){
+    const h4 = document.createElement("h4"); h4.textContent = "Horario no registrado"; c.append(h4);
+    otras.forEach(e => {
+      const im = document.createElement("img"); im.loading = "lazy"; im.src = "fotos/" + dia + "/" + e.f; im.onclick = () => window.open(im.src); c.append(im);
+    });
+  }
 }
 async function descargarFotos(lista, n, nom, btn){
   const txt = btn.textContent; btn.disabled = true; btn.textContent = "Preparando…";
