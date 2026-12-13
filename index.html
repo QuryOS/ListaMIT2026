@@ -447,15 +447,24 @@ $("vf").onclick = e => { if(e.target === $("vf")) $("vf").close(); };
 $("buscar").oninput = () => { clearTimeout(espera); espera = setTimeout(filtrar, 200); };
 $("cual").onchange = pintar;
 document.addEventListener("gesturestart", e => e.preventDefault());
-$("realizado").onclick = () => {
-  const s = Number($("cual").value);
-  const texto = dias(s).slice(0,5).flatMap(d => ["M","T"].map(turno => iso(d) + turno)).map(f => {
-    return `ASISTENCIA["${f}"] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(n => asistio(f,n)))};`;
-  }).join("\n") + `\nBITACORAS[${Date.now()}] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(bitacora))};`;
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([texto],{type:"text/javascript"}));
-  a.download = `asistencia-${iso(dias(s)[0])}.js`;
-  a.click();
+const cargarZip = () => window.JSZip ? Promise.resolve() : new Promise((ok,no) => {
+  const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+  s.onload = ok; s.onerror = () => no(new Error("revisa tu internet")); document.head.append(s);
+});
+$("realizado").onclick = async () => {
+  const b = $("realizado"); b.disabled = true; b.textContent = "Preparando…";
+  try{
+    await cargarZip();
+    const z = new JSZip(), bit = `\nBITACORAS[${Date.now()}] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(bitacora))};`;
+    [0,1,2,3].forEach(s => {
+      const texto = dias(s).slice(0,5).flatMap(d => ["M","T"].map(t => iso(d) + t))
+        .map(f => `ASISTENCIA["${f}"] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(n => asistio(f,n)))};`).join("\n") + bit;
+      z.file("asistencia/asistencia-" + iso(dias(s)[0]) + ".js", texto);
+    });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await z.generateAsync({type:"blob"}));
+    a.download = "asistencias-" + iso(new Date()) + ".zip"; a.click();
+  }catch(e){ alert("No se pudo preparar el ZIP: " + e.message); }
+  b.disabled = false; b.textContent = "Realizado";
 };
 
 async function iniciar(){
