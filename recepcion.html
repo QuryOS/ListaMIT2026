@@ -23,6 +23,7 @@ option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font
 <input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
 <div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
 <div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
+<button id="bajarGh" style="margin-top:8px">Descargar página (fotos de GitHub)</button>
 <select id="adm" style="margin-top:8px"><option value="1">Soy administrador 1</option><option value="2">Soy administrador 2</option></select>
 <button id="zip" style="margin-top:8px">Descargar fotos para GitHub (ZIP)</button>
 <div id="faltan" hidden></div><button id="borrar" style="margin-top:8px">Borrar todo</button></div>
@@ -145,30 +146,60 @@ $("zip").onclick = async () => {
   if(f === "todas") return alert("Elige una fecha.");
   const lista = filtrados(); if(!lista.length) return alert("No hay fotos en esa fecha.");
   if(!window.JSZip) return alert("No se pudo cargar el compresor. Revisa tu internet.");
-  const z = new JSZip(), cuenta = {}, datos = [];
+  const datos = [], partes = [[]], cuenta = {}; let peso = 0;
   for(const e of lista){
     cuenta[e.n] = (cuenta[e.n] || 0) + 1;
     const nom = e.n + "-" + k + "-" + cuenta[e.n] + ".jpg";
-    z.file("fotos/" + f + "/" + nom, e.foto);
     datos.push({n:e.n, lugar:e.lugar, turno:e.turno, hora:e.hora, f:nom});
+    if(peso + e.foto.size > 18e6 && partes[partes.length-1].length){ partes.push([]); peso = 0; }
+    partes[partes.length-1].push({e, nom}); peso += e.foto.size;
   }
-  z.file("fotos/" + f + "/datos-" + k + ".js", "window.FOTOS = window.FOTOS || {};\nFOTOS[" + JSON.stringify(f) + "] = (FOTOS[" + JSON.stringify(f) + "] || []).concat(" + JSON.stringify(datos) + ");\n");
-  z.file("LEEME-fotos.txt", "Sube este ZIP a la página principal del repositorio.");
-  const a = document.createElement("a"); a.href = URL.createObjectURL(await z.generateAsync({type:"blob"}));
-  a.download = "fotos-" + f + "-admin" + k + ".zip"; a.click();
+  const listado = "window.FOTOS = window.FOTOS || {};\nFOTOS[" + JSON.stringify(f) + "] = (FOTOS[" + JSON.stringify(f) + "] || []).concat(" + JSON.stringify(datos) + ");\n";
+  for(let p = 0; p < partes.length; p++){
+    const z = new JSZip();
+    partes[p].forEach(x => z.file("fotos/" + f + "/" + x.nom, x.e.foto));
+    z.file("fotos/" + f + "/datos-" + k + ".js", listado);
+    z.file("LEEME-fotos.txt", "Sube este ZIP a la página principal del repositorio.");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await z.generateAsync({type:"blob"}));
+    a.download = "fotos-" + f + "-admin" + k + (partes.length > 1 ? "-parte" + (p+1) + "de" + partes.length : "") + ".zip"; a.click();
+    await new Promise(r => setTimeout(r, 1200));
+  }
+  if(partes.length > 1) alert("Se descargaron " + partes.length + " ZIP. Sube todos a GitHub, uno por uno.");
 };
 $("borrar").onclick = async () => {
   if(!confirm("¿Borrar TODAS las fotos recibidas? Descarga la página antes.")) return;
   await pedir(db.transaction("envios", "readwrite").objectStore("envios").clear()); pintar();
 };
-$("bajar").onclick = async () => {
-  const lista = filtrados(); if(!lista.length) return alert("No hay envíos para descargar.");
+async function bajarHtml(lista, fechaTxt){
+  if(!lista.length) return alert("No hay envíos para descargar.");
   const url = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
   let filas = "";
   for(const e of lista) filas += "<tr><td>" + e.n + "</td><td>" + esc(NOM[e.n]) + "</td><td>" + esc(e.nombre) + "</td><td>" + esc(e.cedula) + "</td><td>" + esc(e.lugar) + "</td><td>" + esc(e.turno) + "</td><td>" + e.fecha + " " + e.hora + "</td><td><img src='" + await url(e.foto) + "'></td></tr>";
-  const html = "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Asistencias</title><style>body{font:14px system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}th{background:#0e123d;color:#fff}img{max-width:240px;border-radius:6px}.w{overflow-x:auto}</style></head><body><h1>Jóvenes en acción 4.º periodo · Lista MIT - Machala</h1><p><b>Documento privado.</b> Contiene cédulas y fotos. No lo publiques. Fecha: " + esc($("fecha").value) + " · " + lista.length + " fotos.</p><div class='w'><table><tr><th>N.º</th><th>Nombre en la lista</th><th>Nombre escrito</th><th>Cédula</th><th>Lugar</th><th>Horario</th><th>Recibida</th><th>Foto</th></tr>" + filas + "</table></div></body></html>";
+  const html = "<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Asistencias</title><style>body{font:14px system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}th{background:#0e123d;color:#fff}img{max-width:240px;border-radius:6px}.w{overflow-x:auto}</style></head><body><h1>Jóvenes en acción 4.º periodo · Lista MIT - Machala</h1><p><b>Documento privado.</b> Contiene cédulas y fotos. No lo publiques. Fecha: " + esc(fechaTxt) + " · " + lista.length + " fotos.</p><div class='w'><table><tr><th>N.º</th><th>Nombre en la lista</th><th>Nombre escrito</th><th>Cédula</th><th>Lugar</th><th>Horario</th><th>Recibida</th><th>Foto</th></tr>" + filas + "</table></div></body></html>";
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], {type:"text/html"}));
-  a.download = "asistencias-" + $("fecha").value + ".html"; a.click();
+  a.download = "asistencias-" + fechaTxt + ".html"; a.click();
+}
+$("bajar").onclick = () => bajarHtml(filtrados(), $("fecha").value);
+$("bajarGh").onclick = async () => {
+  const f = $("fecha").value;
+  if(f === "todas") return alert("Elige una fecha.");
+  window.FOTOS = {};
+  await Promise.all([1,2].map(k => new Promise(fin => {
+    const s = document.createElement("script"); s.src = "fotos/" + f + "/datos-" + k + ".js?v=" + Date.now();
+    s.onload = s.onerror = fin; document.head.append(s);
+  })));
+  const items = FOTOS[f] || [];
+  if(!items.length) return alert("No hay fotos subidas a GitHub en esa fecha.");
+  const cedDe = Object.fromEntries(Object.entries(PORCED).map(([c,n]) => [n, c]));
+  const lista = [];
+  try{
+    for(let i = 0; i < items.length; i++){
+      estado("Bajando fotos de GitHub… " + (i+1) + " de " + items.length);
+      const e = items[i], r = await fetch("fotos/" + f + "/" + e.f);
+      lista.push({n:e.n, nombre:NOM[e.n], cedula:cedDe[e.n] || "", lugar:e.lugar, turno:e.turno, fecha:f, hora:e.hora, foto:await r.blob()});
+    }
+    estado(""); await bajarHtml(lista, f);
+  }catch(x){ estado("No se pudieron bajar las fotos de GitHub."); }
 };
 (async () => {
   if(localStorage.getItem("ok") !== "1"){ $("bloq").hidden = false; return; }

@@ -49,6 +49,7 @@ input{-webkit-user-select:text;user-select:text}
 .galeria{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:10px}.galeria img{width:100%;height:140px;object-fit:cover;border-radius:12px}.galeria p{margin:4px 0 0;font-size:.72rem}
 #vfc img{width:100%;border-radius:12px;margin:4px 0}#vfc h3{margin:0;text-transform:capitalize}#vfc h4{margin:14px 0 4px}#vfc p{margin:2px 0;font-size:.85rem}dialog{max-height:85vh;overflow:auto}
 .opt{display:block;text-align:left;margin:6px 0}.opt[aria-pressed=true]{background:rgba(255,255,255,.4);border-color:#fff}
+.joven.edit{outline:2px dashed #fff;outline-offset:-2px}.joven.edit .num{background:#fff;color:#0e123d}.joven.vetado{border:1px dashed #ff9b9b;background:rgba(255,80,80,.22)}#ayuda{font-size:.8rem;opacity:.85;margin:6px 2px}
 </style>
 </head>
 <body>
@@ -74,6 +75,7 @@ input{-webkit-user-select:text;user-select:text}
   <button id="activar" hidden>Activar huella</button>
   <a href="recepcion.html" id="recep" hidden><button>Recibir asistencias</button></a>
   <details><summary>Lugares donde toca asistir</summary><div class="tabla"><table id="lugares"><tr><th>Día</th><th>8AM a 12PM</th><th>12PM a 4PM</th></tr></table></div></details>
+  <p id="ayuda" hidden>Toca el <b>número</b> de una persona para activar el marcado de sus casillas. Mientras no lo actives, tocar una casilla marcada abre sus fotos.</p>
   <input id="buscar" type="search" placeholder="Buscar por número o nombre">
   <p id="nadie" hidden>No hay nadie con ese número o nombre.</p>
   <div id="lista"></div>
@@ -145,12 +147,16 @@ function pintar(){
     const texto = document.createElement("span"); texto.className = "texto";
     texto.append(document.createElement("span")); texto.firstChild.textContent = nom;
     b.append(num, texto);
-    const horas = document.createElement("button"); horas.className = "horas"; let info;
+    const horas = document.createElement("button"); horas.className = "horas"; let info, editando = false;
+    const vetado = !soloVer && local["veto"+n];
+    caja.classList.toggle("vetado", !!vetado);
+    const etiqueta = v => { caja.classList.toggle("vetado", v); texto.firstChild.textContent = (v ? "⛔ " : "") + nom; };
+    etiqueta(!!vetado);
     const alternar = () => {
       if(info){ info.remove(); info = null; tabla.hidden = false; }
-      else { info = ficha(n); tabla.hidden = true; caja.append(info); }
+      else { info = ficha(n, etiqueta); tabla.hidden = true; caja.append(info); }
     };
-    b.onclick = alternar;
+    b.onclick = e => { if(!soloVer && e.target.closest(".num")){ editando = !editando; caja.classList.toggle("edit", editando); } else alternar(); };
     b.oncontextmenu = e => { e.preventDefault(); alternar(); };
     const tabla = document.createElement("div"); tabla.className = "turnos";
     const fechas = dias(Number($("cual").value)).slice(0,5);
@@ -174,7 +180,7 @@ function pintar(){
         c.setAttribute("aria-label", nombres[i] + " " + hora);
         marcar();
         c.onclick = () => {
-          if(soloVer){ if(asistio(f,n)) abrirDia(n, dia); return; }
+          if(soloVer || !editando){ if(asistio(f,n)) abrirDia(n, dia); return; }
           guardar(f+"|"+n, !asistio(f,n)); marcar(); contar();
         };
         c.oncontextmenu = e => { e.preventDefault(); if(asistio(f,n)) abrirDia(n, dia); };
@@ -204,7 +210,7 @@ function filtrar(){
 
 const ultima = () => BITACORAS[Math.max(0, ...Object.keys(BITACORAS).map(Number))] || [];
 const bitacora = n => local["bit"+n] ?? ultima().includes(n);
-function ficha(n){
+function ficha(n, alCambiar){
   const caja = document.createElement("div"); caja.className = "ficha";
   const total = 4 * [0,1,2,3].flatMap(s => dias(s).slice(0,5)).flatMap(d => ["M","T"].map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
   caja.innerHTML = '<p class="ced">Cédula: <b></b></p><p>Horas completas del mes: <strong></strong></p><p><label><input type="checkbox"> Bitácora subida al sistema</label></p>';
@@ -212,6 +218,16 @@ function ficha(n){
   caja.querySelector("strong").textContent = total + " h";
   caja.querySelector(".ced").hidden = soloVer;
   caja.querySelector("b").textContent = cedulas[n] || "sin cargar";
+  if(!soloVer){
+    const v = local["veto"+n], p = document.createElement("div");
+    p.innerHTML = '<p><label><input type="checkbox" class="vc"> Recordatorio: no asiste a mis mingas (solo yo lo veo)</label></p><p class="vm"><input class="vt" maxlength="120" placeholder="Motivo: hechos concretos (qué pasó y cuándo)"></p>';
+    const vc = p.querySelector(".vc"), vt = p.querySelector(".vt"), vm = p.querySelector(".vm");
+    vc.checked = !!v; vt.value = v ? v.m : ""; vm.hidden = !v;
+    const salvar = () => { guardar("veto"+n, vc.checked ? {m:vt.value.trim(), f:iso(new Date())} : null); if(alCambiar) alCambiar(vc.checked); };
+    vc.onchange = () => { vm.hidden = !vc.checked; salvar(); };
+    vt.onchange = salvar;
+    caja.append(p);
+  }
   if(!soloVer) caja.append(misFotos(n));
   if(soloVer){
     const partes = [...caja.children], aviso = document.createElement("p");
@@ -446,7 +462,7 @@ $("realizado").onclick = () => {
 async function iniciar(){
   $("login").hidden = true; $("app").hidden = false;
   $("lista").textContent = "Cargando la lista…";
-  $("realizado").hidden = soloVer; $("recep").hidden = soloVer; cedulas = {};
+  $("realizado").hidden = soloVer; $("recep").hidden = $("ayuda").hidden = soloVer; cedulas = {};
   $("activar").hidden = soloVer || !window.PublicKeyCredential || !!localStorage.getItem("huella");
   const hoy = Math.floor((new Date() - lunes(fecha(INICIO))) / 604800000);
   $("cual").value = Math.min(3, Math.max(0, hoy)); local = {};
