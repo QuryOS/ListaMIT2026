@@ -109,7 +109,7 @@ async function recibir(c, d){
     if(!n) return no("Esa cédula no está en la lista.");
     if(!d.foto || d.foto.byteLength > 4e6) return no("La foto es muy grande o no llegó.");
     const e = {n, nombre:String(d.nombre || "").slice(0,80), cedula:ced, lugar:String(d.lugar || "").slice(0,60), turno:String(d.turno || "").slice(0,20),
-      recibida:hoy(), fecha:/^\d{4}-\d{2}-\d{2}$/.test(d.dia || "") && d.dia <= hoy() ? d.dia : hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
+      ts:Date.now(), recibida:hoy(), fecha:/^\d{4}-\d{2}-\d{2}$/.test(d.dia || "") && d.dia <= hoy() ? d.dia : hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
     await pedir(db.transaction("envios", "readwrite").objectStore("envios").add(e));
     c.send({ok:true});
     ses.n++; ses.p.add(n); $("ses").textContent = "Recibidas en esta sesión: " + ses.n + " fotos de " + ses.p.size + " personas";
@@ -188,11 +188,18 @@ $("zip").onclick = async () => {
   const datos = [], partes = [[]], cuenta = {}; let peso = 0;
   for(const e of lista){
     cuenta[e.n] = (cuenta[e.n] || 0) + 1;
-    const nom = e.n + "-" + k + "-" + cuenta[e.n] + ".jpg";
+    const nom = e.n + "-" + k + "-" + (e.ts || "i" + e.id) + ".jpg";
     datos.push({n:e.n, lugar:e.lugar, turno:e.turno, hora:e.hora, f:nom});
     if(peso + e.foto.size > 18e6 && partes[partes.length-1].length){ partes.push([]); peso = 0; }
     partes[partes.length-1].push({e, nom}); peso += e.foto.size;
   }
+  if(!navigator.onLine) return alert("Conéctate a internet para generar el ZIP, así no se pierden las fotos que ya están listadas en GitHub.");
+  const previas = await new Promise(ok => {
+    window.FOTOS = {}; const s = document.createElement("script");
+    s.src = "fotos/" + f + "/datos-" + k + ".js?v=" + Date.now();
+    s.onload = () => ok(window.FOTOS[f] || []); s.onerror = () => ok([]); document.head.append(s);
+  });
+  const ya = new Set(previas.map(x => x.f)); datos.splice(0, datos.length, ...previas.concat(datos.filter(x => !ya.has(x.f))));
   const listado = "window.FOTOS = window.FOTOS || {};\nFOTOS[" + JSON.stringify(f) + "] = (FOTOS[" + JSON.stringify(f) + "] || []).concat(" + JSON.stringify(datos) + ");\n";
   for(let p = 0; p < partes.length; p++){
     const z = new JSZip();
