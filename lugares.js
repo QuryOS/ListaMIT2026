@@ -1,10 +1,10 @@
 // Lugares por día. Cada día: [horario de 8AM a 12PM, horario de 12PM a 4PM]
 // Para agregar o cambiar un día, edita su línea (año-mes-día).
 const LUGARES = {
-  "2026-12-01": ["Minga en los interiores y exteriores del colegio Ismael Pérez Pazmiño", "Minga en el campamento"],
+  "2026-12-01": ["Asistencia en el campamento", "Minga en el Ismael Pérez Pazmiño y en el campamento"],
   "2026-12-02": ["Minga en los exteriores de la escuela Luis Amanda Ugarte", "Minga en el parque Miraflores y alrededores"],
   "2026-12-03": ["Minga en los exteriores del colegio Juan Montalvo y alrededores", "Minga en los exteriores de la escuela Sulima García"],
-  "2026-12-04": ["Asistencia en el campamento del MIT", "Minga en el parque Tanque Rojo y en el parque Buenos Aires"],
+  "2026-12-04": ["Asistencia en el campamento del MIT y minga en el parque Tanque Rojo", "Minga en el parque Buenos Aires"],
   "2026-12-05": ["Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-06": ["Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-07": ["Minga en los exteriores del cementerio", "Minga en la avenida Bolívar Madero Bargas"],
