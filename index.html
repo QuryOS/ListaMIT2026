@@ -172,16 +172,13 @@ function pintar(){
     fechas.forEach((d,i) => {
       const t = document.createElement("span"); t.textContent = nombres[i] + " " + d.getDate(); tabla.append(t);
     });
-    SLOTS.forEach(([turno,hora], idx) => {
-      if(idx > 1 && !fechas.some(d => lugarDe(iso(d), idx))) return;
+    SLOTS.slice(0,2).forEach(([turno,hora], idx) => {
       const t = document.createElement("span"); t.textContent = hora; tabla.append(t);
       fechas.forEach((d,i) => {
         const dia = iso(d), f = dia + turno, c = document.createElement("button");
         const marcar = () => { const si = asistio(f,n); c.setAttribute("aria-pressed", si); c.textContent = si ? "✓" : ""; };
         c.setAttribute("aria-label", nombres[i] + " " + hora);
-        marcar(); c.title = lugarDe(dia, idx);
-        const sinLugar = idx > 1 ? !lugarDe(dia, idx) : (LUG[dia] !== undefined && !lugarDe(dia, idx));
-        if(sinLugar && !asistio(f,n)){ c.disabled = true; c.classList.add("sin"); }
+        marcar();
         c.onclick = () => {
           if(soloVer || !editando){ if(asistio(f,n)) abrirDia(n, dia); return; }
           guardar(f+"|"+n, !asistio(f,n)); marcar(); contar();
@@ -315,7 +312,7 @@ async function descargarFotos(lista, n, nom, btn){
   btn.disabled = false; btn.textContent = txt;
 }
 const LUG = typeof LUGARES !== "undefined" ? LUGARES : {};
-const SUFIJOS = ["M","T","M2","T2"];
+const SUFIJOS = ["M","T"];
 const SLOTS = [["M","8AM a 12PM"],["T","12PM a 4PM"],["M2","8AM a 12PM · extra"],["T2","12PM a 4PM · extra"]];
 const TURNO = ["8AM a 12PM","12PM a 4PM","8AM a 12PM","12PM a 4PM"];
 const lugarDe = (dia, i) => (LUG[dia] || [])[i] || "";
