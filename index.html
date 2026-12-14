@@ -50,6 +50,7 @@ input{-webkit-user-select:text;user-select:text}
 #vfc img{width:100%;border-radius:12px;margin:4px 0}#vfc h3{margin:0;text-transform:capitalize}#vfc h4{margin:14px 0 4px}#vfc p{margin:2px 0;font-size:.85rem}dialog{max-height:85vh;overflow:auto}
 .opt{display:block;text-align:left;margin:6px 0}.opt[aria-pressed=true]{background:rgba(255,255,255,.4);border-color:#fff}
 .joven.edit{outline:2px dashed #fff;outline-offset:-2px}.joven.edit .num{background:#fff;color:#0e123d}.joven.vetado{border:1px dashed #ff9b9b;background:rgba(255,80,80,.22)}#ayuda{font-size:.8rem;opacity:.85;margin:6px 2px}
+.turnos button.sin{opacity:.2}
 </style>
 </head>
 <body>
@@ -161,7 +162,7 @@ function pintar(){
     const fechas = dias(Number($("cual").value)).slice(0,5);
     const nombres = ["Lun","Mar","Mié","Jue","Vie"];
     const contar = () => {
-      const total = 4 * fechas.flatMap(d => ["M","T"].map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
+      const total = 4 * fechas.flatMap(d => SUFIJOS.map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
       horas.textContent = total + " h";
       horas.setAttribute("aria-label", total + " horas esta semana");
       caja.classList.toggle("completo", total >= 12);
@@ -171,13 +172,16 @@ function pintar(){
     fechas.forEach((d,i) => {
       const t = document.createElement("span"); t.textContent = nombres[i] + " " + d.getDate(); tabla.append(t);
     });
-    [["M","8AM a 12PM"],["T","12PM a 4PM"]].forEach(([turno,hora]) => {
+    SLOTS.forEach(([turno,hora], idx) => {
+      if(idx > 1 && !fechas.some(d => lugarDe(iso(d), idx))) return;
       const t = document.createElement("span"); t.textContent = hora; tabla.append(t);
       fechas.forEach((d,i) => {
         const dia = iso(d), f = dia + turno, c = document.createElement("button");
         const marcar = () => { const si = asistio(f,n); c.setAttribute("aria-pressed", si); c.textContent = si ? "✓" : ""; };
         c.setAttribute("aria-label", nombres[i] + " " + hora);
-        marcar();
+        marcar(); c.title = lugarDe(dia, idx);
+        const sinLugar = idx > 1 ? !lugarDe(dia, idx) : (LUG[dia] !== undefined && !lugarDe(dia, idx));
+        if(sinLugar && !asistio(f,n)){ c.disabled = true; c.classList.add("sin"); }
         c.onclick = () => {
           if(soloVer || !editando){ if(asistio(f,n)) abrirDia(n, dia); return; }
           guardar(f+"|"+n, !asistio(f,n)); marcar(); contar();
@@ -211,7 +215,7 @@ const ultima = () => BITACORAS[Math.max(0, ...Object.keys(BITACORAS).map(Number)
 const bitacora = n => local["bit"+n] ?? ultima().includes(n);
 function ficha(n, alCambiar){
   const caja = document.createElement("div"); caja.className = "ficha";
-  const total = 4 * [0,1,2,3].flatMap(s => dias(s).slice(0,5)).flatMap(d => ["M","T"].map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
+  const total = 4 * [0,1,2,3].flatMap(s => dias(s).slice(0,5)).flatMap(d => SUFIJOS.map(t => iso(d)+t)).filter(f => asistio(f,n)).length;
   caja.innerHTML = '<p class="ced">Cédula: <b></b></p><p>Horas completas del mes: <strong></strong></p><p><label><input type="checkbox"> Bitácora subida al sistema</label></p>';
   const check = caja.querySelector("input");
   caja.querySelector("strong").textContent = total + " h";
@@ -311,10 +315,14 @@ async function descargarFotos(lista, n, nom, btn){
   btn.disabled = false; btn.textContent = txt;
 }
 const LUG = typeof LUGARES !== "undefined" ? LUGARES : {};
+const SUFIJOS = ["M","T","M2","T2"];
+const SLOTS = [["M","8AM a 12PM"],["T","12PM a 4PM"],["M2","8AM a 12PM · extra"],["T2","12PM a 4PM · extra"]];
+const TURNO = ["8AM a 12PM","12PM a 4PM","8AM a 12PM","12PM a 4PM"];
+const lugarDe = (dia, i) => (LUG[dia] || [])[i] || "";
 Object.keys(LUG).sort().reverse().forEach(dia => {
   const fila = $("lugares").insertRow();
   fila.insertCell().textContent = fecha(dia).toLocaleDateString("es-EC", {weekday:"short", day:"numeric", month:"short"});
-  [0,1].forEach(i => fila.insertCell().textContent = LUG[dia][i] || "—");
+  [[0,2],[1,3]].forEach(par => { const td = fila.insertCell(); td.style.whiteSpace = "pre-line"; td.textContent = par.map(i => lugarDe(dia, i)).filter(Boolean).join("\n") || "—"; });
 });
 const cargarPeer = () => window.Peer ? Promise.resolve() : new Promise((ok,no) => {
   const s = document.createElement("script");
@@ -375,8 +383,8 @@ function abrirSubida(n, ced){
   q(".cod").oninput = comprobar;
   const opciones = () => {
     const o = q(".opts"); o.textContent = ""; elegido = null; q(".envio").hidden = true; refrescar();
-    ["8AM a 12PM", "12PM a 4PM"].forEach((t,i) => {
-      const lugar = (LUG[dia.value] || [])[i]; if(!lugar) return;
+    TURNO.forEach((t,i) => {
+      const lugar = lugarDe(dia.value, i); if(!lugar) return;
       const b = document.createElement("button"); b.className = "opt"; b.setAttribute("aria-pressed", false);
       b.innerHTML = "<b></b><br><span></span>"; b.children[0].textContent = t; b.children[2].textContent = lugar;
       b.onclick = () => {
@@ -464,7 +472,7 @@ $("realizado").onclick = async () => {
     await cargarZip();
     const z = new JSZip(), bit = `\nBITACORAS[${Date.now()}] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(bitacora))};`;
     [0,1,2,3].forEach(s => {
-      const texto = dias(s).slice(0,5).flatMap(d => ["M","T"].map(t => iso(d) + t))
+      const texto = dias(s).slice(0,5).flatMap(d => SUFIJOS.map(t => iso(d) + t))
         .map(f => `ASISTENCIA["${f}"] = ${JSON.stringify(JOVENES.map(j => j[0]).filter(n => asistio(f,n)))};`).join("\n") + bit;
       z.file("asistencia/asistencia-" + iso(dias(s)[0]) + ".js", texto);
     });
