@@ -51,6 +51,29 @@ input{-webkit-user-select:text;user-select:text}
 .opt{display:block;text-align:left;margin:6px 0}.opt[aria-pressed=true]{background:rgba(255,255,255,.4);border-color:#fff}
 .joven.edit{outline:2px dashed #fff;outline-offset:-2px}.joven.edit .num{background:#fff;color:#0e123d}.joven.vetado{border:1px dashed #ff9b9b;background:rgba(255,80,80,.22)}#ayuda{font-size:.8rem;opacity:.85;margin:6px 2px}
 .turnos button.sin{opacity:.2}
+dialog{overflow-x:hidden}
+dialog[open]{animation:aparece .32s cubic-bezier(.2,.8,.2,1)}
+dialog[open]::backdrop{animation:fundir .32s ease-out}
+dialog.cerrando{animation:desaparece .22s ease-in forwards}
+dialog.cerrando::backdrop{animation:fundir .22s ease-in reverse forwards}
+@keyframes aparece{from{opacity:0;transform:translateY(28px) scale(.93)}to{opacity:1;transform:none}}
+@keyframes desaparece{to{opacity:0;transform:translateY(20px) scale(.95)}}
+@keyframes fundir{from{opacity:0}to{opacity:1}}
+.carrusel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none;padding:2px 0 6px}
+.carrusel::-webkit-scrollbar{display:none}
+.carrusel .slide{flex:0 0 74%;scroll-snap-align:center}
+#vfc .slide img{width:100%;height:170px;object-fit:cover;border-radius:14px;margin:0}
+#vfc .slide p{margin:4px 2px 0;font-size:.75rem;text-align:center;opacity:.85}
+.exito{position:relative;min-height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;animation:fundir .35s ease-out}
+.exito .x{position:absolute;top:0;right:0;width:40px;height:40px;padding:0;border-radius:50%}
+.vis{width:104px;height:104px;margin-bottom:10px;animation:pop .5s .1s cubic-bezier(.2,1.4,.4,1) both}
+.vis circle{fill:rgba(46,204,113,.18);stroke:#2ecc71;stroke-width:3;stroke-dasharray:151;stroke-dashoffset:151;animation:trazo .6s ease-out forwards}
+.vis path{fill:none;stroke:#2ecc71;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:trazo .4s .5s ease-out forwards}
+.exito h3{animation:sube .5s .7s both}.exito p,.exito .mas{animation:sube .5s .85s both}
+@keyframes trazo{to{stroke-dashoffset:0}}
+@keyframes pop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes sube{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+dialog.ok #vfx{display:none}
 </style>
 </head>
 <body>
@@ -264,9 +287,35 @@ function misFotos(n){
   return b;
 }
 const verif = {};
+let carruseles = [], ultimoCodigo = "";
+const limpiarCarruseles = () => { carruseles.forEach(clearInterval); carruseles = []; };
+function abrirVentana(){ const d = $("vf"); d.classList.remove("ok", "cerrando"); if(!d.open) d.showModal(); }
+function cerrarSuave(){
+  const d = $("vf"); if(!d.open || d.classList.contains("cerrando")) return;
+  d.classList.add("cerrando");
+  setTimeout(() => { d.close(); d.classList.remove("cerrando"); }, 220);
+}
+function carrusel(items, dia){
+  const w = document.createElement("div"); w.className = "carrusel";
+  items.forEach(e => {
+    const s = document.createElement("div"), im = document.createElement("img"), p = document.createElement("p");
+    s.className = "slide"; im.loading = "lazy"; im.src = "fotos/" + dia + "/" + e.f; im.onclick = () => window.open(im.src);
+    p.textContent = [e.lugar, e.hora].filter(Boolean).join(" · "); s.append(im, p); w.append(s);
+  });
+  if(items.length > 1){
+    let pausa = 0; const parar = () => { pausa = Date.now() + 6000; };
+    ["pointerdown", "touchstart", "wheel"].forEach(ev => w.addEventListener(ev, parar, {passive:true}));
+    carruseles.push(setInterval(() => {
+      if(Date.now() < pausa) return;
+      const paso = w.firstChild.offsetWidth + 10, fin = w.scrollWidth - w.clientWidth - 6;
+      w.scrollTo({left: w.scrollLeft >= fin ? 0 : w.scrollLeft + paso, behavior:"smooth"});
+    }, 3500));
+  }
+  return w;
+}
 async function abrirDia(n, dia){
   const d = $("vf"), c = $("vfc"), nom = JOVENES.find(j => j[0] === n)[1];
-  c.textContent = "Verificando…"; d.showModal();
+  limpiarCarruseles(); c.textContent = "Verificando…"; abrirVentana();
   let ok = !soloVer;
   if(soloVer){
     const yo = JSON.parse(localStorage.getItem("yo") || "null");
@@ -280,18 +329,12 @@ async function abrirDia(n, dia){
     const h4 = document.createElement("h4"); h4.textContent = turno; c.append(h4);
     const fotos = (FOTOS[dia] || []).filter(e => e.n === n && e.turno === turno);
     if(!fotos.length){ const p = document.createElement("p"); p.textContent = "Sin fotos en este horario."; c.append(p); }
-    fotos.forEach(e => {
-      const im = document.createElement("img"), p = document.createElement("p");
-      im.loading = "lazy"; im.src = "fotos/" + dia + "/" + e.f; im.onclick = () => window.open(im.src);
-      p.textContent = e.lugar + " · " + e.hora; c.append(im, p);
-    });
+    else c.append(carrusel(fotos, dia));
   });
   const otras = (FOTOS[dia] || []).filter(e => e.n === n && e.turno !== "8AM a 12PM" && e.turno !== "12PM a 4PM");
   if(otras.length){
     const h4 = document.createElement("h4"); h4.textContent = "Horario no registrado"; c.append(h4);
-    otras.forEach(e => {
-      const im = document.createElement("img"); im.loading = "lazy"; im.src = "fotos/" + dia + "/" + e.f; im.onclick = () => window.open(im.src); c.append(im);
-    });
+    c.append(carrusel(otras, dia));
   }
 }
 async function descargarFotos(lista, n, nom, btn){
@@ -353,10 +396,10 @@ function abrirSubida(n, ced){
   const dias = Object.keys(LUG).filter(x => x <= hoyIso).sort().reverse();
   c.innerHTML = '<h3>Subir asistencia</h3><label>Día <select class="dia"></select></label><div class="opts"></div><div class="envio" hidden><label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Fotos de la asistencia (hasta 8) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env" disabled>Enviar foto</button></div><p class="est" role="status"></p>';
   const q = s => c.querySelector(s), est = t => q(".est").textContent = t;
-  d.showModal();
+  limpiarCarruseles(); abrirVentana();
   if(!dias.length){ est("Todavía no hay lugares registrados."); return; }
   const dia = q(".dia"); let elegido = null, peer = null, con = null, espera = null, abierto = false;
-  const refrescar = () => { q(".env").disabled = !(abierto && elegido); };
+  const refrescar = () => { const b = q(".env"); if(b) b.disabled = !(abierto && elegido); };
   const cerrar = () => { abierto = false; if(peer){ try{ peer.destroy(); }catch(e){} } peer = con = null; refrescar(); };
   d.addEventListener("close", cerrar, {once:true});
   const comprobar = async () => {
@@ -376,8 +419,8 @@ function abrirSubida(n, ced){
   };
   dias.forEach(x => dia.add(new Option(fecha(x).toLocaleDateString("es-EC", {weekday:"long", day:"numeric", month:"long"}), x)));
   dia.value = dias.includes(hoyIso) ? hoyIso : dias[0];
-  q(".cod").value = location.hash.slice(1).toUpperCase();
-  q(".cod").oninput = comprobar;
+  q(".cod").value = ultimoCodigo || location.hash.slice(1).toUpperCase();
+  q(".cod").oninput = () => { ultimoCodigo = q(".cod").value.trim().toUpperCase(); comprobar(); };
   const opciones = () => {
     const o = q(".opts"); o.textContent = ""; elegido = null; q(".envio").hidden = true; refrescar();
     TURNO.forEach((t,i) => {
@@ -411,7 +454,11 @@ function abrirSubida(n, ced){
         });
         if(!r.ok) throw new Error(r.msg);
       }
-      est("✅ Asistencia enviada. ¡Gracias!");
+      cerrar();
+      c.innerHTML = '<div class="exito"><button class="x" aria-label="Cerrar">✕</button><svg class="vis" viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M14 27l8 8 16-17"/></svg><h3>¡Se subió correctamente!</h3><p>Tu asistencia fue enviada.</p><button class="principal mas">Subir más asistencias</button></div>';
+      d.classList.add("ok");
+      c.querySelector(".x").onclick = cerrarSuave;
+      c.querySelector(".mas").onclick = () => abrirSubida(n, ced);
     }catch(e){ est("❌ " + e.message); }
     finally{ refrescar(); }
   };
@@ -454,8 +501,10 @@ $("huella").onclick = async () => {
   }catch(e){ $("error").textContent = "No se verificó la huella. Intenta de nuevo o usa tu contraseña."; }
 };
 let espera;
-$("vfx").onclick = () => $("vf").close();
-$("vf").onclick = e => { if(e.target === $("vf")) $("vf").close(); };
+$("vfx").onclick = cerrarSuave;
+$("vf").onclick = e => { if(e.target === $("vf")) cerrarSuave(); };
+$("vf").addEventListener("cancel", e => { e.preventDefault(); cerrarSuave(); });
+$("vf").addEventListener("close", limpiarCarruseles);
 $("buscar").oninput = () => { clearTimeout(espera); espera = setTimeout(filtrar, 200); };
 $("cual").onchange = pintar;
 document.addEventListener("gesturestart", e => e.preventDefault());
