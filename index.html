@@ -74,6 +74,7 @@ dialog.cerrando::backdrop{animation:fundir .22s ease-in reverse forwards}
 @keyframes pop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes sube{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 dialog.ok #vfx{display:none}
+.aviso{color:#ff4d4d;background:rgba(255,0,0,.12);border:2px solid #ff4d4d;border-radius:14px;font-size:1.25rem;font-weight:900;text-align:center;text-transform:uppercase;padding:10px;margin:2px 0 10px;line-height:1.2}
 </style>
 </head>
 <body>
@@ -111,6 +112,7 @@ dialog.ok #vfx{display:none}
 <dialog id="vf"><div id="vfc"></div><button class="principal" id="vfx">Cerrar</button></dialog>
 <script src="datos.js"></script>
 <script src="lugares.js"></script>
+<script src="avisos.js"></script>
 <script src="cedulas-cifradas.js"></script>
 <script src="verificacion.js"></script>
 <script src="sitios.js"></script>
@@ -213,7 +215,8 @@ function pintar(){
     const cabeza = document.createElement("div"); cabeza.className = "cabeza";
     cabeza.append(b,horas);
     caja.dataset.num = n; caja.dataset.nombre = limpio(nom);
-    caja.append(cabeza,tabla); $("lista").append(caja);
+    if(AV[n] && AV[n].texto){ const av = document.createElement("div"); av.className = "aviso"; av.textContent = AV[n].texto; caja.append(cabeza, av, tabla); }
+    else caja.append(cabeza,tabla); $("lista").append(caja);
   });
   document.querySelectorAll(".texto").forEach(t => {
     const sobra = t.firstChild.offsetWidth - t.clientWidth;
@@ -355,6 +358,7 @@ async function descargarFotos(lista, n, nom, btn){
   btn.disabled = false; btn.textContent = txt;
 }
 const LUG = typeof LUGARES !== "undefined" ? LUGARES : {};
+const AV = typeof AVISOS !== "undefined" ? AVISOS : {};
 const SUFIJOS = ["M","T"];
 const SLOTS = [["M","8AM a 12PM"],["T","12PM a 4PM"],["M2","8AM a 12PM · extra"],["T2","12PM a 4PM · extra"]];
 const TURNO = ["8AM a 12PM","12PM a 4PM","8AM a 12PM","12PM a 4PM"];
@@ -393,6 +397,10 @@ function formSubida(n, ced){
 }
 function abrirSubida(n, ced){
   const d = $("vf"), c = $("vfc"), hoyIso = iso(new Date());
+  if(AV[n] && AV[n].sinFotos){
+    limpiarCarruseles(); c.innerHTML = '<h3>Subir asistencia</h3><p class="aviso">Subida de fotos no habilitada</p><p>La subida de fotos no está habilitada para ti en este momento.</p>';
+    abrirVentana(); return;
+  }
   const dias = Object.keys(LUG).filter(x => x <= hoyIso).sort().reverse();
   c.innerHTML = '<h3>Subir asistencia</h3><label>Día <select class="dia"></select></label><div class="opts"></div><div class="envio" hidden><label>Código <input class="cod" maxlength="5" autocapitalize="characters" placeholder="Te lo da el encargado"></label><label>Fotos de la asistencia (hasta 8) <input class="fotos" type="file" accept="image/*" multiple></label><button class="principal env" disabled>Enviar foto</button></div><p class="est" role="status"></p>';
   const q = s => c.querySelector(s), est = t => q(".est").textContent = t;
