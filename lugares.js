@@ -17,7 +17,7 @@ const LUGARES = {
   "2026-12-17": ["Minga en las calles Ayacucho y Eloy Alfaro", "Minga en las calles Junin y Klever Franco", "Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-18": ["Minga en la calle Arízaga", "Minga en los exteriores de la escuela Luz de América", "Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-21": ["Minga en la calle Sucre", "Minga en los exteriores del colegio 9 de Octubre", "Asistencia en oficina", "Asistencia en oficina"],
-  "2026-12-22": ["Minga en Las calles Santa Rosa, Av 10ma. Nte, AV Luz Sanchez de Verdaguer, AV 8va. B Nte y Ayacucho", "", "Asistencia en oficina", "Asistencia en oficina"],
+  "2026-12-22": ["Minga en Las calles Santa Rosa, Av 10ma. Nte, AV Luz Sanchez de Verdaguer, AV 8va. B Nte y Ayacucho", "Mingas en la calle Palmeras y Klever Franco", "Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-23": ["Minga en la calle Bolivar y Napoleon mera", "Minga en la carretera 7ma Oeste y Arízaga", "Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-24": ["", "", "Asistencia en oficina", "Asistencia en oficina"],
   "2026-12-25": ["", "", "Asistencia en oficina", "Asistencia en oficina"],
