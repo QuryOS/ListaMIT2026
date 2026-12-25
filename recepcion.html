@@ -25,6 +25,7 @@ option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font
 <input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
 <div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
 <div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
+<button class="p" id="pdf" style="margin-top:8px">Descargar PDF (A4)</button>
 <select id="adm" style="margin-top:8px"><option value="1">Soy administrador 1</option><option value="2">Soy administrador 2</option></select>
 <button id="zip" style="margin-top:8px">Descargar fotos para GitHub (ZIP)</button>
 <div id="faltan" hidden></div><button id="borrarFecha" style="margin-top:8px">Borrar fotos de esta fecha</button>
@@ -47,6 +48,7 @@ const abrir = (nom, alm, opt) => new Promise((ok,no) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
 const NOM = Object.fromEntries(JOVENES);
+window.ASISTENCIA = {}; window.BITACORAS = {};
 const AUTO = new URLSearchParams(location.search).has("auto");
 let forzarFecha = null, reintentos = 0, continua = false;
 const ses = {n:0, p:new Set()};
@@ -183,6 +185,81 @@ $("quien").onclick = async () => {
     + (faltan.length ? "FALTAN " + faltan.length + " de " + JOVENES.length + "\n" + faltan.map(j => j[0] + ". " + j[1]).join("\n") : "Todos enviaron.")
     + "\n\nENVIARON " + enviaron.length + " personas, " + envios.length + " fotos\n"
     + enviaron.map(j => j[0] + ". " + j[1] + " — " + cuenta[j[0]] + (cuenta[j[0]] === 1 ? " foto" : " fotos")).join("\n");
+};
+// ---------- PDF A4: dos jóvenes por hoja ----------
+function cargarAsistencia(){
+  const d0 = new Date(INICIO + "T12:00"); d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7)); const t = [];
+  for(let i = 0; i < 8; i++){
+    const d = new Date(d0); d.setDate(d.getDate() + i * 7);
+    t.push(new Promise(fin => { const s = document.createElement("script"); s.src = "asistencia/asistencia-" + isoDe(d) + ".js?v=" + Date.now(); s.onload = s.onerror = fin; document.head.append(s); }));
+  }
+  return Promise.all(t);
+}
+const cargarPDF = () => window.jspdf ? Promise.resolve() : new Promise((ok,no) => {
+  const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+  s.onload = ok; s.onerror = () => no(new Error("No se pudo cargar el generador de PDF. Revisa tu internet.")); document.head.append(s);
+});
+const traerImg = async url => { try{ const r = await fetch(url + "?v=" + Date.now()); return r.ok ? await r.blob() : null; }catch(e){ return null; } };
+async function recorte(blob, w, h){
+  const bm = await createImageBitmap(blob), cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const k = Math.max(w / bm.width, h / bm.height), ww = bm.width * k, hh = bm.height * k;
+  cv.getContext("2d").drawImage(bm, (w - ww) / 2, (h - hh) / 2, ww, hh); if(bm.close) bm.close();
+  return cv.toDataURL("image/jpeg", .7);
+}
+$("pdf").onclick = async () => {
+  const b = $("pdf"); b.disabled = true;
+  try{
+    estado("Preparando PDF…"); await Promise.all([cargarPDF(), cargarGitHub(), cargarAsistencia()]);
+    const { jsPDF } = window.jspdf, doc = new jsPDF({unit:"mm", format:"a4"});
+    const cedDe = Object.fromEntries(Object.entries(PORCED).map(([c,n]) => [n, c]));
+    const elegida = {}; unir("todas").forEach(e => { const a = elegida[e.n]; if(!a || (!/^Minga/i.test(a.lugar) && /^Minga/i.test(e.lugar))) elegida[e.n] = e; });
+    const dias = {}; Object.entries(ASISTENCIA).forEach(([k, arr]) => arr.forEach(n => { (dias[n] = dias[n] || new Set()).add(k.slice(0,10)); }));
+    const BW = 59.3, BH = 58, PX = 480, PY = Math.round(480 * BH / BW);
+    const cert = await traerImg("imagenes/certificado.jpg"), inau = await traerImg("imagenes/inauguracion.jpg");
+    const certU = cert ? await recorte(cert, PX, PY) : null, inauU = inau ? await recorte(inau, PX, PY) : null;
+    const paginas = Math.ceil(JOVENES.length / 2);
+    const caja = (x, y, rot, url, alias) => {
+      if(url) doc.addImage(url, "JPEG", x, y, BW, BH, alias);
+      else { doc.setDrawColor(150); doc.setLineDashPattern([1.2, 1.2], 0); doc.rect(x, y, BW, BH); doc.setLineDashPattern([], 0); doc.setFontSize(8); doc.setTextColor(120); doc.text(rot, x + BW / 2, y + BH / 2, {align:"center"}); doc.setTextColor(0); }
+    };
+    for(let p = 0; p < paginas; p++){
+      if(p) doc.addPage();
+      estado("Preparando PDF… hoja " + (p + 1) + " de " + paginas);
+      doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+      doc.text("JÓVENES EN ACCIÓN · 4.ª EDICIÓN", 105, 14, {align:"center"});
+      doc.setFontSize(10); doc.text("Área Vivienda", 105, 20, {align:"center"});
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text("Tutor: Lic. Ítalo Campoverde", 105, 25.5, {align:"center"});
+      for(let k = 0; k < 2; k++){
+        const j = JOVENES[p * 2 + k]; if(!j) continue;
+        const n = j[0], y = 31 + k * 120.5;
+        doc.setDrawColor(0); doc.setLineWidth(.4); doc.rect(10, y, 190, 117);
+        doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+        doc.text("N.º " + n + "    Cédula: " + (cedDe[n] || ""), 13, y + 6);
+        doc.text(j[1], 13, y + 12);
+        doc.setLineWidth(.3); doc.rect(152, y + 3, 45, 11); doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(110); doc.text("Firma", 153.5, y + 6.2); doc.setTextColor(0);
+        doc.setLineWidth(.2); doc.line(10, y + 17, 200, y + 17);
+        const f = [...(dias[n] || [])].sort();
+        doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text("Actividades:", 13, y + 22.5);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(8);
+        let ls = doc.splitTextToSize(f.length ? "Asistió " + f.length + " día" + (f.length === 1 ? "" : "s") + ": " + f.map(x => x.slice(8) + "/" + x.slice(5,7)).join(", ") + "." : "Sin asistencias registradas.", 182);
+        if(ls.length > 3) ls = ls.slice(0, 3).map((x, i) => i === 2 ? x.replace(/.{0,3}$/, "...") : x);
+        doc.text(ls, 13, y + 27.5);
+        doc.setDrawColor(150); doc.line(13, y + 41, 197, y + 41); doc.setDrawColor(0);
+        const e = elegida[n]; let fotoU = null;
+        if(e){ try{ fotoU = await recorte(e.foto || await (await fetch(e.ruta)).blob(), PX, PY); }catch(x){} }
+        const y2 = y + 46, xs = [13, 13 + BW + 3, 13 + 2 * (BW + 3)];
+        caja(xs[0], y2, "Sin foto", fotoU); caja(xs[1], y2, "Certificado", certU, "cert"); caja(xs[2], y2, "Inauguración", inauU, "inau");
+        doc.setFontSize(7); doc.setTextColor(90);
+        doc.text("Foto de una actividad", xs[0], y2 + BH + 4); doc.text("Certificado", xs[1], y2 + BH + 4); doc.text("Inauguración - Coliseo Walter Sacco", xs[2], y2 + BH + 4); doc.setTextColor(0);
+      }
+      doc.setLineWidth(.3); doc.setDrawColor(0); doc.line(75, 280, 135, 280);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text("Lic. Ítalo Campoverde", 105, 284.5, {align:"center"});
+      doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.text("Tutor", 105, 288.5, {align:"center"});
+      doc.setFontSize(7); doc.setTextColor(110); doc.text("Hoja " + (p + 1) + " de " + paginas, 200, 290, {align:"right"}); doc.setTextColor(0);
+    }
+    doc.save("Jovenes-en-Accion-4ta-edicion-Vivienda.pdf"); estado("");
+  }catch(e){ estado("No se pudo crear el PDF: " + e.message); }
+  b.disabled = false;
 };
 $("adm").value = localStorage.getItem("adm") || "1";
 $("adm").onchange = () => localStorage.setItem("adm", $("adm").value);
