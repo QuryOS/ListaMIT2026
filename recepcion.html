@@ -12,15 +12,16 @@ label{display:block;margin:12px 0;font-size:.9rem}input,select,button{font:inher
 option{color:#000}button{cursor:pointer}.p{background:rgba(255,255,255,.24);font-weight:700;margin-top:8px}
 .fila{display:flex;gap:8px}.fila>*{flex:1}
 #reloj{font-size:3rem;font-weight:800;text-align:center}.mini{font-size:.8rem}.foto{display:flex;gap:10px;align-items:center}.foto img{width:84px;height:84px;object-fit:cover;border-radius:12px}
-#faltan{max-height:300px;overflow:auto;font-size:.8rem;white-space:pre-line}</style></head><body>
-<header><h1>Recepción de asistencias</h1><h2>Solo administradores</h2></header>
+#faltan{max-height:300px;overflow:auto;font-size:.8rem;white-space:pre-line}.punto{display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;margin-right:8px}.punto.ver{background:#2ecc71;box-shadow:0 0 8px #2ecc71}.punto.rojo{background:#ff4d4d}
+</style></head><body>
+<header><h1>Recepción de asistencias</h1><h2><i class="punto" id="pr"></i>Solo administradores</h2></header>
 <main id="bloq" class="v" hidden><p>Primero entra como administrador en la lista.</p><a href="index.html"><button class="p">Ir a la lista</button></a></main>
 <main id="app" hidden>
 <div class="v"><label>Minutos para recibir <input id="min" type="number" value="10" min="1" max="120"></label>
 <button class="p" id="iniciar">Iniciar recepción</button><p id="estado" role="status"></p></div>
 <div class="v" id="sesion" hidden><div id="reloj">00:00</div>
 <p id="ses" class="mini" style="text-align:center"></p>
-<p style="text-align:center">Código: <b id="codigo" style="font-size:1.6rem"></b></p>
+<p style="text-align:center">Sala: <b id="codigo" style="font-size:1.6rem"></b></p>
 <input id="enlace" readonly><div class="fila"><button id="copiar">Copiar enlace</button><button id="mas">+10 min</button><button id="parar">Detener</button></div></div>
 <div class="v"><label>Fecha <select id="fecha"></select></label><p id="cuenta"></p>
 <div class="fila"><button class="p" id="bajar">Descargar página</button><button id="quien">Ver quién falta</button></div>
@@ -46,7 +47,8 @@ const abrir = (nom, alm, opt) => new Promise((ok,no) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
 });
 const NOM = Object.fromEntries(JOVENES);
-let forzarFecha = null;
+const AUTO = new URLSearchParams(location.search).has("auto");
+let forzarFecha = null, reintentos = 0, continua = false;
 const ses = {n:0, p:new Set()};
 const conexiones = new Set();
 const difundir = () => conexiones.forEach(c => { try{ if(c.open) c.send({tipo:"estado", abierto:activo}); }catch(e){} });
@@ -65,11 +67,11 @@ async function cargarCedulas(){
 }
 
 function abrirPeer(){
-  const cod = [...crypto.getRandomValues(new Uint8Array(5))].map(b => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[b % 31]).join("");
-  peer = new Peer("mitlist-" + cod);
+  const sala = $("adm").value;
+  peer = new Peer("mitlist-ec-" + sala);
   peer.on("open", () => {
-    $("codigo").textContent = cod;
-    $("enlace").value = location.href.replace(/recepcion\.html.*/, "index.html") + "#" + cod;
+    $("pr").className = "punto ver"; $("codigo").textContent = "Administrador " + sala;
+    $("enlace").value = location.href.replace(/recepcion\.html.*/, "index.html");
     $("sesion").hidden = false; estado("Recibiendo. Mantén esta pantalla abierta.");
   });
   peer.on("connection", c => {
@@ -78,12 +80,13 @@ function abrirPeer(){
     c.on("close", () => conexiones.delete(c));
     c.on("data", d => recibir(c, d));
   });
-  peer.on("disconnected", () => { if(activo) peer.reconnect(); });
-  peer.on("error", e => { if(e.type === "unavailable-id"){ peer.destroy(); abrirPeer(); } else estado("Error de conexión: " + e.type); });
+  peer.on("disconnected", () => { $("pr").className = "punto rojo"; if(activo) peer.reconnect(); });
+  peer.on("error", e => { if(e.type === "unavailable-id"){ peer.destroy(); if(reintentos++ < 6){ estado("Esperando que se libere la sala…"); setTimeout(abrirPeer, 5000); } else estado("La sala está ocupada. ¿Tienes la recepción abierta en otro lugar?"); } else { $("pr").className = "punto rojo"; estado("Sin conexión, reintentando…"); if(continua){ try{ peer.destroy(); }catch(x){} setTimeout(abrirPeer, 5000); } } });
 }
 function cronometro(){
   clearInterval(tic);
   tic = setInterval(() => {
+    if(continua){ $("reloj").textContent = "24/7"; return; }
     const s = Math.max(0, Math.round((fin - Date.now()) / 1000));
     $("reloj").textContent = String(Math.floor(s/60)).padStart(2,"0") + ":" + String(s%60).padStart(2,"0");
     if(!s && activo){ activo = false; difundir(); estado("Tiempo terminado. Ya no se reciben fotos."); }
@@ -92,13 +95,14 @@ function cronometro(){
 const pantalla = () => { try{ navigator.wakeLock.request("screen").catch(() => {}); }catch(e){} };
 document.addEventListener("visibilitychange", () => { if(activo && !document.hidden) pantalla(); });
 $("iniciar").onclick = () => {
-  ses.n = 0; ses.p.clear(); $("ses").textContent = "";
+  reintentos = 0; ses.n = 0; ses.p.clear(); $("ses").textContent = "";
   if(peer) peer.destroy();
   fin = Date.now() + Math.max(1, Number($("min").value) || 10) * 60000;
   activo = true; abrirPeer(); cronometro(); pantalla();
 };
 $("mas").onclick = () => { fin = Math.max(Date.now(), fin) + 600000; activo = true; difundir(); estado("Recibiendo. Mantén esta pantalla abierta."); };
-$("parar").onclick = () => { activo = false; difundir(); setTimeout(() => { if(peer) peer.destroy(); }, 300); $("sesion").hidden = true; estado("Recepción detenida."); };
+$("parar").onclick = () => {
+  continua = false; $("pr").className = "punto"; activo = false; difundir(); setTimeout(() => { if(peer) peer.destroy(); }, 300); $("sesion").hidden = true; estado("Recepción detenida."); };
 $("copiar").onclick = () => { $("enlace").select(); navigator.clipboard.writeText($("enlace").value).then(() => estado("Enlace copiado."), () => {}); };
 
 async function recibir(c, d){
@@ -254,7 +258,7 @@ $("bajar").onclick = async () => {
   $("app").hidden = false;
   try{ db = await abrir("recepcion", "envios", {keyPath:"id", autoIncrement:true}); await pintar(); }
   catch(e){ estado("No se pudo abrir el almacenamiento del teléfono."); $("iniciar").disabled = true; return; }
-  try{ await cargarCedulas(); }
+  try{ await cargarCedulas(); if(AUTO){ continua = true; activo = true; abrirPeer(); cronometro(); pantalla(); } }
   catch(e){ estado("No se pudieron leer las cédulas (clave incorrecta). Recarga e inténtalo de nuevo."); $("iniciar").disabled = true; }
 })();
 </script></body></html>
