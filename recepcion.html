@@ -109,7 +109,7 @@ $("parar").onclick = () => {
 $("copiar").onclick = () => { $("enlace").select(); navigator.clipboard.writeText($("enlace").value).then(() => estado("Enlace copiado."), () => {}); };
 
 async function recibir(c, d){
-  if(!d || d.tipo !== "envio") return;
+  if(!d || (d.tipo !== "envio" && d.tipo !== "reporte")) return;
   const no = m => c.send({ok:false, msg:m});
   try{
     if(!activo) return no("El tiempo terminó. Espera la indicación para volver a enviar.");
@@ -119,13 +119,15 @@ async function recibir(c, d){
     if(!d.foto || d.foto.byteLength > 4e6) return no("La foto es muy grande o no llegó.");
     const e = {n, nombre:String(d.nombre || "").slice(0,80), cedula:ced, lugar:String(d.lugar || "").slice(0,60), turno:String(d.turno || "").slice(0,20),
       ts:Date.now(), recibida:hoy(), fecha:/^\d{4}-\d{2}-\d{2}$/.test(d.dia || "") && d.dia <= hoy() ? d.dia : hoy(), hora:new Date().toLocaleTimeString("es-EC", {hour:"2-digit", minute:"2-digit"}), foto:new Blob([d.foto], {type:"image/jpeg"})};
+    if(d.tipo === "reporte"){ const ct = d.clase === "certificado"; e.lugar = ct ? "Certificado One Million Prompts" : "Inauguración - Coliseo Walter Sacco"; e.turno = ct ? "Reporte certificado" : "Reporte inauguración"; e.fecha = hoy(); }
     await pedir(db.transaction("envios", "readwrite").objectStore("envios").add(e));
     c.send({ok:true});
     ses.n++; ses.p.add(n); $("ses").textContent = "Recibidas en esta sesión: " + ses.n + " fotos de " + ses.p.size + " personas";
     forzarFecha = e.fecha; pintarSuave();
   }catch(x){ no("Error al guardar."); }
 }
-const filtrados = () => todos.filter(e => $("fecha").value === "todas" || e.fecha === ($("fecha").value || hoy()));
+const esRep = e => /^Reporte/.test(e.turno);
+const filtrados = rep => todos.filter(e => (rep || !esRep(e)) && ($("fecha").value === "todas" || e.fecha === ($("fecha").value || hoy())));
 const isoDe = d => [d.getFullYear(), d.getMonth()+1, d.getDate()].map(n => String(n).padStart(2,"0")).join("-");
 let GH = {};
 async function cargarGitHub(){
@@ -136,13 +138,13 @@ async function cargarGitHub(){
   }));
   await Promise.all(t); GH = window.FOTOS;
 }
-function unir(f){
+function unir(f, rep){
   const cedDe = Object.fromEntries(Object.entries(PORCED).map(([c,n]) => [n, c])), g = {};
   const grupo = k => g[k] = g[k] || {gh:[], loc:[]};
-  Object.keys(GH).filter(fe => f === "todas" || fe === f).forEach(fe => GH[fe].forEach(e => {
+  Object.keys(GH).filter(fe => f === "todas" || fe === f).forEach(fe => GH[fe].filter(e => rep || !esRep(e)).forEach(e => {
     grupo([fe, e.n, e.turno, e.hora].join("|")).gh.push({n:e.n, nombre:NOM[e.n], cedula:cedDe[e.n] || "", lugar:e.lugar, turno:e.turno, fecha:fe, hora:e.hora, ruta:"fotos/" + fe + "/" + e.f});
   }));
-  todos.filter(e => f === "todas" || e.fecha === f).forEach(e => grupo([e.fecha, e.n, e.turno, e.hora].join("|")).loc.push(e));
+  todos.filter(e => (rep || !esRep(e)) && (f === "todas" || e.fecha === f)).forEach(e => grupo([e.fecha, e.n, e.turno, e.hora].join("|")).loc.push(e));
   return Object.values(g).flatMap(x => x.gh.concat(x.loc.slice(x.gh.length))).sort((a,b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
 }
 async function pintar(){
@@ -153,7 +155,7 @@ async function pintar(){
   fechas.concat("todas").forEach(f => sel.add(new Option(f === "todas" ? "Todas las fechas" : f, f)));
   sel.value = fechas.includes(v) || v === "todas" ? v : hoy();
   const lista = filtrados(); urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
-  $("cuenta").textContent = new Set(lista.map(e => e.n)).size + " personas · " + lista.length + " fotos";
+  $("cuenta").textContent = new Set(lista.map(e => e.n)).size + " personas · " + lista.length + " fotos" + (todos.filter(e => esRep(e) && (sel.value === "todas" || e.fecha === sel.value)).length ? " · reportes: " + todos.filter(e => esRep(e) && (sel.value === "todas" || e.fecha === sel.value)).length : "");
   $("lista").textContent = "";
   const tarjeta = e => {
     let src = e.ruta; if(e.foto){ src = URL.createObjectURL(e.foto); urls.push(src); }
@@ -218,7 +220,9 @@ $("pdf").onclick = async () => {
     estado("Preparando PDF…"); await Promise.all([cargarPDF(), cargarGitHub(), cargarAsistencia()]);
     const { jsPDF } = window.jspdf, doc = new jsPDF({unit:"mm", format:"a4"});
     const cedDe = Object.fromEntries(Object.entries(PORCED).map(([c,n]) => [n, c]));
-    const elegida = {}; unir("todas").forEach(e => { const a = elegida[e.n]; if(!a || (!/^Minga/i.test(a.lugar) && /^Minga/i.test(e.lugar))) elegida[e.n] = e; });
+    const cand = {}; unir("todas").forEach(e => (cand[e.n] = cand[e.n] || []).push(e));
+    Object.values(cand).forEach(L => { for(let i = L.length - 1; i > 0; i--){ const k = Math.floor(Math.random() * (i + 1)); [L[i], L[k]] = [L[k], L[i]]; } });
+    const rep = {}; unir("todas", true).forEach(e => { if(esRep(e)) (rep[e.n] = rep[e.n] || {})[e.turno === "Reporte certificado" ? "cert" : "inau"] = e; });
     const dias = {}; Object.entries(ASISTENCIA).forEach(([k, arr]) => arr.forEach(n => { (dias[n] = dias[n] || new Set()).add(k.slice(0,10)); }));
     const BW = 59.3, BH = 58, PX = 480, PY = Math.round(480 * BH / BW);
     const cert = await traerImg("imagenes/certificado.jpg"), inau = await traerImg("imagenes/inauguracion.jpg");
@@ -251,10 +255,13 @@ $("pdf").onclick = async () => {
         if(ls.length > 3) ls = ls.slice(0, 3).map((x, i) => i === 2 ? x.replace(/.{0,3}$/, "...") : x);
         doc.text(ls, 13, y + 27.5);
         doc.setDrawColor(150); doc.line(13, y + 41, 197, y + 41); doc.setDrawColor(0);
-        const e = elegida[n]; let fotoU = null;
-        if(e){ try{ fotoU = await recorte(e.foto || await (await fetch(e.ruta)).blob(), PX, PY); }catch(x){} }
+        let fotoU = null;
+        for(const e of (cand[n] || []).slice(0, 3)){ try{ fotoU = await recorte(e.foto || await (await fetch(e.ruta)).blob(), PX, PY); break; }catch(x){} }
         const y2 = y + 46, xs = [13, 13 + BW + 3, 13 + 2 * (BW + 3)];
-        caja(xs[0], y2, "Sin foto", fotoU); caja(xs[1], y2, "Certificado", certU, "cert"); caja(xs[2], y2, "Inauguración", inauU, "inau");
+        let cU = certU, iU = inauU, ca = "cert", ia = "inau"; const rp = rep[n] || {};
+        if(rp.cert){ try{ cU = await recorte(rp.cert.foto || await (await fetch(rp.cert.ruta)).blob(), PX, PY); ca = undefined; }catch(x){} }
+        if(rp.inau){ try{ iU = await recorte(rp.inau.foto || await (await fetch(rp.inau.ruta)).blob(), PX, PY); ia = undefined; }catch(x){} }
+        caja(xs[0], y2, "Sin foto", fotoU); caja(xs[1], y2, "Certificado", cU, ca); caja(xs[2], y2, "Inauguración", iU, ia);
         doc.setFontSize(7); doc.setTextColor(90);
         doc.text("Foto de una actividad", xs[0], y2 + BH + 4); doc.text("Certificado", xs[1], y2 + BH + 4); doc.text("Inauguración - Coliseo Walter Sacco", xs[2], y2 + BH + 4); doc.setTextColor(0);
       }
@@ -272,7 +279,7 @@ $("adm").onchange = () => localStorage.setItem("adm", $("adm").value);
 $("zip").onclick = async () => {
   const f = $("fecha").value, k = $("adm").value;
   if(f === "todas") return alert("Elige una fecha.");
-  const lista = filtrados(); if(!lista.length) return alert("No hay fotos en esa fecha.");
+  const lista = filtrados(true); if(!lista.length) return alert("No hay fotos en esa fecha.");
   if(!window.JSZip) return alert("No se pudo cargar el compresor. Revisa tu internet.");
   const datos = [], partes = [[]], cuenta = {}; let peso = 0;
   for(const e of lista){
